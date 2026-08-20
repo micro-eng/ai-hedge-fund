@@ -124,6 +124,16 @@ def stage_s1_data(state: FactoryState) -> FactoryState:
         status = GateStatus.FAIL
         actions.append("Pass an as-of date into every fundamentals call.")
 
+    if "apply_publication_embargo" in api_source:
+        findings.append(
+            "Publication-lag embargo exists (FUNDAMENTALS_EMBARGO_DAYS); factory daily defaults to 45 days. "
+            "Restatements still require a true PIT vendor."
+        )
+    else:
+        findings.append("No publication-lag embargo on fundamentals; decisions can read filings before they existed.")
+        status = GateStatus.FAIL
+        actions.append("Embargo fundamentals by publication lag or drop them from signals.")
+
     if status == GateStatus.PASS and not findings:
         findings.append("Point-in-time plumbing checks passed.")
 

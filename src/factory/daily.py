@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime
 from typing import Callable
@@ -24,6 +25,10 @@ from src.factory.engine import aggregate_signals, max_shares_for_ticker, rules_p
 
 SignalFn = Callable[[list[str], str], dict[str, dict]]
 PriceFn = Callable[[str, str], dict[str, float]]  # (ticker, date) -> {"open":..., "close":...}
+
+# Blocker #3: fundamentals are embargoed by publication lag unless the operator
+# overrides. Demo paths outside the factory keep 0 via their own env.
+DEFAULT_EMBARGO_DAYS = "45"
 
 
 def default_price_fn(ticker: str, date: str) -> dict[str, float]:
@@ -67,6 +72,7 @@ def run_daily_session(
     price_fn: PriceFn = default_price_fn,
     broker_state_path: str = "data/factory/paper_broker.json",
 ) -> dict:
+    os.environ.setdefault("FUNDAMENTALS_EMBARGO_DAYS", DEFAULT_EMBARGO_DAYS)
     broker = PaperBroker(
         broker_state_path,
         cost_model=config.cost_model,
@@ -150,7 +156,26 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Skip LLM analysts; record a hold-only session (data/ops rehearsal).",
     )
+    parser.add_argument("--local", action="store_true", help="Run analysts on the local Ollama fleet (OLLAMA_FLEET)")
+    parser.add_argument("--local-model", type=str, default="qwen3:14b", help="Ollama model name for --local")
+    parser.add_argument("--fleet", type=str, default=None, help="Override OLLAMA_FLEET host list for --local")
+    parser.add_argument(
+        "--require-heartbeat",
+        action="store_true",
+        help="Abort unless memory/heartbeat.json says trade_allowed for this date.",
+    )
     args = parser.parse_args(argv)
+
+    if args.require_heartbeat:
+        from src.factory.heartbeat import read_heartbeat
+
+        pulse = read_heartbeat()
+        if not pulse or pulse.get("date") != args.date or not pulse.get("trade_allowed"):
+            print(
+                "Heartbeat missing, stale, or red for this date. Run "
+                "`python -m src.factory.heartbeat` first. No trade, no ledger entry."
+            )
+            return 1
 
     config = FactoryConfig(
         tickers=[t.strip().upper() for t in args.tickers.split(",") if t.strip()],
@@ -159,6 +184,11 @@ def main(argv: list[str] | None = None) -> int:
     signal_fn: SignalFn
     if args.neutral:
         signal_fn = lambda tickers, as_of: {t: {} for t in tickers}  # noqa: E731
+    elif args.local:
+        from src.factory.fleet import FleetDispatcher, fleet_signal_fn, parse_fleet_hosts
+
+        dispatcher = FleetDispatcher(parse_fleet_hosts(args.fleet))
+        signal_fn = fleet_signal_fn(model_name=args.local_model, dispatcher=dispatcher)
     else:
         signal_fn = default_signal_fn
 

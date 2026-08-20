@@ -16,13 +16,13 @@ Scope: review of this repository as a candidate "AI trading system for making mo
 | Paper trading loop (`src/factory/daily.py`) | **New**: cron-able daily session, persistent broker, S6 ledger |
 | Web app (`app/`) | Visualization only; not in the trading path |
 
-### Critique: weaknesses that block "practical"
+### Critique: weaknesses that block "practical" (and the fixes now in place)
 
-1. **Data vendor single point of failure.** Everything flows through financialdatasets.ai with an in-memory cache. No persistence, no second source, no heartbeat. A silent outage looks like a quiet market. Deployment needs: on-disk price store, a second vendor for cross-checks, and a data-freshness monitor that refuses to trade stale.
+1. **Data vendor single point of failure.** ~~A silent outage looks like a quiet market.~~ **Fixed operationally:** `python -m src.factory.heartbeat` checks vendor prices per ticker and the local LLM fleet, writes `memory/heartbeat.json`, and exits nonzero on red. The daily session refuses to trade with `--require-heartbeat` when the pulse is missing, stale, or red. `ops/crontab.example` chains heartbeat → session → Ralph tick so the graph moves every trading day without a human babysitting a chat. Still open: a second vendor and an on-disk price store.
 
-2. **LLM cost and nondeterminism in the signal path.** Every analyst per ticker per day is an LLM call. At ~15 agents × N tickers × 252 days, backtests cost real money and are not reproducible run-to-run. Steer: the daily loop defaults to three cheap analysts; long-term, cache LLM outputs keyed by (agent, ticker, as-of) and treat the persona layer as one feature among several deterministic ones.
+2. **LLM cost and nondeterminism in the signal path.** **Fixed for cost:** `src/factory/fleet.py` round-robins analyst calls across local Ollama hosts (`OLLAMA_FLEET="http://mbp1.local:11434,..."`), pinning each analyst to the next healthy machine. Four MacBooks share the load; zero API spend. `python -m src.factory.daily --local --local-model qwen3:14b`. Still open: nondeterminism — pin one model version per S5 fold and log it.
 
-3. **No true point-in-time fundamentals.** `report_period_lte` filters by period end, not by publication timestamp. Until a PIT source exists, fundamental signals carry look-ahead risk and S4 results overstate.
+3. **No true point-in-time fundamentals.** **Mitigated:** `apply_publication_embargo` in `src/tools/api.py` shifts every fundamentals request back by `FUNDAMENTALS_EMBARGO_DAYS` (factory daily defaults to 45), so decisions cannot read a filing before it plausibly existed. S1 now fails if the embargo is removed. **Not fixed and cannot be fixed here:** restatements — vendors overwrite history; only a true PIT snapshot vendor closes that hole. Until then, treat fundamental signals as suspect at S4.
 
 4. **Universe is a trophy cabinet.** AAPL/MSFT/NVDA measures mega-cap beta. Deployment must run a wider, boring universe before any performance claim survives the critic.
 
@@ -70,14 +70,19 @@ flowchart LR
 ### Deployment runbook
 
 ```bash
-# once per trading day, after the close (cron example, 21:30 UTC)
-30 21 * * 1-5 cd /srv/ai-hedge-fund && poetry run python -m src.factory.daily --tickers AAPL,MSFT,NVDA >> logs/daily.log 2>&1
+# install the schedule (edit paths/hosts first)
+cat ops/crontab.example
 
-# ops rehearsal without LLM spend
-poetry run python -m src.factory.daily --neutral
-
-# check gate progress any time
+# manual sequence for one day
+poetry run python -m src.factory.heartbeat --tickers AAPL,MSFT,NVDA
+poetry run python -m src.factory.daily --tickers AAPL,MSFT,NVDA --local --require-heartbeat
 poetry run python -m src.factory.run --tick --offline
+
+# local fleet definition (however many machines run Ollama on your LAN)
+export OLLAMA_FLEET="http://mbp1.local:11434,http://mbp2.local:11434,http://mbp3.local:11434,http://mbp4.local:11434"
+
+# ops rehearsal without any LLM
+poetry run python -m src.factory.daily --neutral
 ```
 
 Properties that make this deployable rather than a demo:

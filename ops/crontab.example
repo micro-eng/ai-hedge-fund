@@ -1,0 +1,16 @@
+# Alpha Factory ops schedule (crontab -e), times in UTC for US market close 20:00/21:00.
+# Order matters: heartbeat first, session second, gate tick third. The graph
+# keeps moving every day without a human babysitting a chat window.
+
+# 1) Heartbeat: vendor + local Ollama fleet health (21:05 UTC, Mon-Fri)
+5 21 * * 1-5  cd /srv/ai-hedge-fund && poetry run python -m src.factory.heartbeat --tickers AAPL,MSFT,NVDA >> logs/heartbeat.log 2>&1
+
+# 2) Daily paper session on the local fleet, only on a green heartbeat (21:15 UTC)
+15 21 * * 1-5 cd /srv/ai-hedge-fund && poetry run python -m src.factory.daily --tickers AAPL,MSFT,NVDA --local --require-heartbeat >> logs/daily.log 2>&1
+
+# 3) One Ralph tick: advance/critique the factory graph with a fresh process (21:45 UTC)
+45 21 * * 1-5 cd /srv/ai-hedge-fund && poetry run python -m src.factory.run --tick --offline >> logs/factory.log 2>&1
+
+# Fleet definition lives in the environment, e.g. in /etc/environment or the shell profile:
+# OLLAMA_FLEET="http://mbp1.local:11434,http://mbp2.local:11434,http://mbp3.local:11434,http://mbp4.local:11434"
+# FUNDAMENTALS_EMBARGO_DAYS=45
