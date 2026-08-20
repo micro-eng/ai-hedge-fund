@@ -22,6 +22,25 @@ from src.data.models import (
 _cache = get_cache()
 
 
+def apply_publication_embargo(end_date: str) -> str:
+    """Shift a fundamentals as-of date back by FUNDAMENTALS_EMBARGO_DAYS.
+
+    report_period_lte filters by fiscal period end, not by the date the filing
+    became public. Until a true point-in-time vendor is wired, an embargo lag
+    (e.g. 45 days) keeps decisions from reading filings before they existed.
+    Default 0 preserves demo behavior; the factory daily loop sets 45.
+    Restatements are NOT fixed by this; that still requires a PIT vendor.
+    """
+    try:
+        days = int(os.environ.get("FUNDAMENTALS_EMBARGO_DAYS", "0") or 0)
+    except ValueError:
+        days = 0
+    if days <= 0:
+        return end_date
+    as_of = datetime.datetime.strptime(end_date, "%Y-%m-%d")
+    return (as_of - datetime.timedelta(days=days)).strftime("%Y-%m-%d")
+
+
 def get_prices(ticker: str, start_date: str, end_date: str) -> list[Price]:
     """Fetch price data from cache or API."""
     # Create a cache key that includes all parameters to ensure exact matches
@@ -60,6 +79,7 @@ def get_financial_metrics(
     limit: int = 10,
 ) -> list[FinancialMetrics]:
     """Fetch financial metrics from cache or API."""
+    end_date = apply_publication_embargo(end_date)
     # Create a cache key that includes all parameters to ensure exact matches
     cache_key = f"{ticker}_{period}_{end_date}_{limit}"
     
@@ -97,6 +117,7 @@ def search_line_items(
     limit: int = 10,
 ) -> list[LineItem]:
     """Fetch line items from API."""
+    end_date = apply_publication_embargo(end_date)
     # If not in cache or insufficient data, fetch from API
     headers = {}
     if api_key := os.environ.get("FINANCIAL_DATASETS_API_KEY"):

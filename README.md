@@ -42,6 +42,7 @@ This project is for **educational and research purposes only**.
 By using this software, you agree to use it solely for learning purposes.
 
 ## Table of Contents
+- [Alpha Factory](#alpha-factory)
 - [Setup](#setup)
   - [Using Poetry](#using-poetry)
   - [Using Docker](#using-docker)
@@ -51,6 +52,35 @@ By using this software, you agree to use it solely for learning purposes.
 - [Contributing](#contributing)
 - [Feature Requests](#feature-requests)
 - [License](#license)
+
+# AUD micro fund (this fork)
+
+North star: **earn real AUD** in Australia, at Interactive Brokers Australia (AFSL 453554), on local M5 MacBooks next to project HIVE. Proprietary book — own money only.
+
+Operator instructions (logins, seed capital, HIVE bus): [docs/OPERATOR_CHECKLIST.md](docs/OPERATOR_CHECKLIST.md). Charter: [docs/NORTH_STAR.md](docs/NORTH_STAR.md).
+
+```bash
+poetry run python -m src.factory.system --show-graph
+poetry run python -m src.factory.system --mode ibkr_paper --neutral --offline --no-follow-research-tick
+poetry run python -m src.factory.system --mode ibkr_live --neutral --offline --no-follow-research-tick
+```
+
+`live_probe` never places orders. `ibkr_paper` talks to the IBKR paper account via Gateway on the Mac. `ibkr_live` talks to real AUD after `memory/LIVE_APPROVAL.md` and `IBKR_TRANSMIT=1`. LLMs never size. Covered calls, long calls, and shorts are risk-capped. Local Ollama only — no OpenRouter on the fund path.
+
+The upstream educational demo is still in this tree. Do not confuse it with the AUD book.
+
+## Alpha Factory research graph
+
+Research ticks, critic, and paper evidence: [docs/ALPHA_FACTORY.md](docs/ALPHA_FACTORY.md).
+
+```bash
+poetry run python -m src.factory.system --mode research_tick --offline
+poetry run python -m src.factory.ralph --max-spawns 12 --offline
+poetry run python -m src.factory.system --mode paper_session --neutral --offline --no-follow-research-tick
+poetry run python -m src.factory.system --mode live_probe
+```
+
+One compiled graph, six modes (`research_tick`, `heartbeat`, `paper_session`, `live_probe`, `ibkr_paper`, `ibkr_live`). Architecture review: [docs/ARCHITECTURE_REVIEW.md](docs/ARCHITECTURE_REVIEW.md).
 
 ## Setup
 

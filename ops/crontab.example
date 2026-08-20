@@ -1,0 +1,17 @@
+# AUD micro fund — crontab on the M5, times in Australia/Sydney.
+# crontab -e, then: CRON_TZ=Australia/Sydney
+# The unified graph owns sequencing. Cron only chooses a mode.
+
+# Heartbeat (vendor + local Ollama). Exit 1 = red.
+# 5 10 * * 1-5  cd $HOME/ai-hedge-fund && poetry run python -m src.factory.system --mode heartbeat --tickers VAS,BHP,F,INTC >> logs/heartbeat.log 2>&1
+
+# ASX cash: after the 16:00 close.
+20 16 * * 1-5 cd $HOME/ai-hedge-fund && poetry run python -m src.factory.system --mode ibkr_paper --tickers VAS,BHP --benchmark STW --local --offline --neutral --no-follow-research-tick >> logs/asx.log 2>&1
+
+# US options / shorts: morning Sydney = US afternoon/evening.
+15 7 * * 2-6 cd $HOME/ai-hedge-fund && poetry run python -m src.factory.system --mode ibkr_paper --tickers F,INTC --benchmark STW --local --offline --neutral --no-follow-research-tick >> logs/us.log 2>&1
+
+# Flip ibkr_paper → ibkr_live only after memory/LIVE_APPROVAL.md and IBKR_TRANSMIT=1.
+
+# OLLAMA_FLEET="http://127.0.0.1:11434,http://hive-m5.local:11434"
+# HIVE_BUS_PATH="$HOME/hive-bus"

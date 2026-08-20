@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 from typing_extensions import Literal
 from src.utils.progress import progress
 from src.utils.llm import call_llm
+from src.factory.config import FactoryConfig
+from src.factory.engine import aggregate_signals, rules_portfolio_decide
 
 
 class PortfolioDecision(BaseModel):
@@ -57,15 +59,25 @@ def portfolio_management_agent(state: AgentState):
 
     progress.update_status("portfolio_manager", None, "Generating trading decisions")
 
-    # Generate the trading decision
-    result = generate_trading_decision(
-        tickers=tickers,
-        signals_by_ticker=signals_by_ticker,
-        current_prices=current_prices,
-        max_shares=max_shares,
-        portfolio=portfolio,
-        state=state,
-    )
+    portfolio_mode = (state.get("metadata") or {}).get("portfolio_mode", "llm")
+    if portfolio_mode == "rules":
+        result = generate_rules_trading_decision(
+            tickers=tickers,
+            signals_by_ticker=signals_by_ticker,
+            current_prices=current_prices,
+            max_shares=max_shares,
+            portfolio=portfolio,
+            state=state,
+        )
+    else:
+        result = generate_trading_decision(
+            tickers=tickers,
+            signals_by_ticker=signals_by_ticker,
+            current_prices=current_prices,
+            max_shares=max_shares,
+            portfolio=portfolio,
+            state=state,
+        )
 
     # Create the portfolio management message
     message = HumanMessage(
@@ -83,6 +95,39 @@ def portfolio_management_agent(state: AgentState):
         "messages": state["messages"] + [message],
         "data": state["data"],
     }
+
+
+def generate_rules_trading_decision(
+    tickers: list[str],
+    signals_by_ticker: dict[str, dict],
+    current_prices: dict[str, float],
+    max_shares: dict[str, int],
+    portfolio: dict[str, float],
+    state: AgentState,
+) -> PortfolioManagerOutput:
+    """Deterministic mapping from aggregated signals to orders. Quantity is never LLM-chosen."""
+    metadata = state.get("metadata") or {}
+    config = FactoryConfig(shorts_enabled=bool(metadata.get("shorts_enabled", False)), portfolio_mode="rules")
+    as_of = (state.get("data") or {}).get("end_date", "")
+    decisions = {}
+    for ticker in tickers:
+        aggregated = aggregate_signals(signals_by_ticker.get(ticker, {}))
+        order = rules_portfolio_decide(
+            ticker=ticker,
+            aggregated=aggregated,
+            price=float(current_prices.get(ticker) or 0.0),
+            portfolio=portfolio,
+            max_shares=int(max_shares.get(ticker) or 0),
+            config=config,
+            decision_date=as_of,
+        )
+        decisions[ticker] = PortfolioDecision(
+            action=order.action,
+            quantity=order.quantity,
+            confidence=float(order.confidence),
+            reasoning=order.reasoning,
+        )
+    return PortfolioManagerOutput(decisions=decisions)
 
 
 def generate_trading_decision(
