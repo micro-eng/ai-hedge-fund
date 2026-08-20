@@ -46,6 +46,9 @@ Thumbs.db
 # Txt files
 *.txt
 
+# Factory paper ledgers
+data/factory/*.jsonl
+
 # PDF files
 *.pdf
 

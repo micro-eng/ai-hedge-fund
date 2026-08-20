@@ -42,6 +42,7 @@ This project is for **educational and research purposes only**.
 By using this software, you agree to use it solely for learning purposes.
 
 ## Table of Contents
+- [Alpha Factory](#alpha-factory)
 - [Setup](#setup)
   - [Using Poetry](#using-poetry)
   - [Using Docker](#using-docker)
@@ -51,6 +52,18 @@ By using this software, you agree to use it solely for learning purposes.
 - [Contributing](#contributing)
 - [Feature Requests](#feature-requests)
 - [License](#license)
+
+## Alpha Factory
+
+This demo does not print money. The staged operating graph that turns it into a research desk with kill gates lives in [docs/ALPHA_FACTORY.md](docs/ALPHA_FACTORY.md).
+
+```bash
+poetry run python -m src.factory.run --show-graph
+poetry run python -m src.factory.run --tickers AAPL,MSFT,NVDA
+poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic
+```
+
+The default factory run is expected to halt at S4 until you have after-cost evidence versus SPY. Live brokerage is not included.
 
 ## Setup
 
