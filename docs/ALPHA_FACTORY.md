@@ -1,18 +1,18 @@
 # Alpha Factory
 
-There is no money printer in this repository. Markets pay for scarce, repeatable edge after costs. Celebrity-investor prompts do not create that edge.
+North star for this fork: **real AUD at IBKR Australia**, local M5 inference, HIVE bus. See [NORTH_STAR.md](NORTH_STAR.md) and [OPERATOR_CHECKLIST.md](OPERATOR_CHECKLIST.md).
 
-This document is the operating graph for turning the educational multi-agent demo into a **research desk with kill gates**. The thing you keep iterating until Interactive Brokers is actually justified is **one function graph**:
+The research desk (S0–S9, critic, Ralph) is still the way you test whether a signal deserves size. Celebrity-investor prompts do not create edge. LLMs never size orders.
 
 ```bash
 poetry run python -m src.factory.system --show-graph
 poetry run python -m src.factory.system --mode research_tick --offline
 poetry run python -m src.factory.system --mode paper_session --neutral --offline --no-follow-research-tick
+poetry run python -m src.factory.system --mode ibkr_paper --neutral --offline --no-follow-research-tick
 poetry run python -m src.factory.system --mode live_probe
-poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic
 ```
 
-Modes: `research_tick` (S0–S9 + critic + Ralph), `heartbeat` (vendor/fleet pulse), `paper_session` (S6 ledger), `live_probe` (read-only IBKR node that raises). Cron only chooses a mode. `LIVE_BROKER` is the wiring point; it does not send orders.
+Modes: `research_tick`, `heartbeat`, `paper_session`, `live_probe` (no orders), `ibkr_paper` (IBKR paper account), `ibkr_live` (real AUD after `LIVE_APPROVAL.md`). Cron only chooses a mode.
 
 A default research tick is supposed to **pass S0 and hand over**. A oneshot walk is supposed to **halt at S4 (blocked)**. Later stages stay locked until evidence exists.
 

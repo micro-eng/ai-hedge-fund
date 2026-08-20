@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>au.intrepid.microfund</string>
+  <key>WorkingDirectory</key>
+  <string>/Users/REPLACE_ME/ai-hedge-fund</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/env</string>
+    <string>poetry</string>
+    <string>run</string>
+    <string>python</string>
+    <string>-m</string>
+    <string>src.factory.system</string>
+    <string>--mode</string>
+    <string>ibkr_paper</string>
+    <string>--neutral</string>
+    <string>--offline</string>
+    <string>--no-follow-research-tick</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key>
+    <integer>1</integer>
+    <key>Hour</key>
+    <integer>16</integer>
+    <key>Minute</key>
+    <integer>20</integer>
+  </dict>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>OLLAMA_FLEET</key>
+    <string>http://127.0.0.1:11434</string>
+    <key>HIVE_BUS_PATH</key>
+    <string>/Users/REPLACE_ME/hive-bus</string>
+    <key>IBKR_TRANSMIT</key>
+    <string>0</string>
+    <key>FUND_INFERENCE_PROVIDER</key>
+    <string>ollama</string>
+    <key>TZ</key>
+    <string>Australia/Sydney</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Users/REPLACE_ME/ai-hedge-fund/logs/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/REPLACE_ME/ai-hedge-fund/logs/launchd.err.log</string>
+</dict>
+</plist>

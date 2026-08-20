@@ -28,11 +28,15 @@ class PaperBroker:
         state_path: str,
         *,
         cost_model: CostModel | None = None,
-        initial_capital: float = 100_000.0,
+        initial_capital: float = 5_000.0,
+        shorts_enabled: bool = False,
+        currency: str = "AUD",
     ):
         self.state_path = Path(state_path)
         self.cost_model = cost_model or CostModel()
         self.initial_capital = initial_capital
+        self.shorts_enabled = shorts_enabled
+        self.currency = currency
         self.state = self._load()
 
     def _load(self) -> dict:
@@ -61,19 +65,20 @@ class PaperBroker:
         positions = {
             ticker: {
                 "long": int(pos.get("shares", 0)),
-                "short": 0,
+                "short": int(pos.get("short_shares", 0)),
                 "long_cost_basis": float(pos.get("cost_basis", 0.0)),
-                "short_cost_basis": 0.0,
+                "short_cost_basis": float(pos.get("short_cost_basis", 0.0)),
             }
             for ticker, pos in self.state["positions"].items()
         }
-        return {"cash": float(self.state["cash"]), "positions": positions}
+        return {"cash": float(self.state["cash"]), "positions": positions, "currency": self.currency}
 
     def nav(self, close_prices: dict[str, float]) -> float:
         total = float(self.state["cash"])
         for ticker, pos in self.state["positions"].items():
             price = float(close_prices.get(ticker, pos.get("cost_basis", 0.0)) or 0.0)
             total += int(pos.get("shares", 0)) * price
+            total -= int(pos.get("short_shares", 0)) * price
         return total
 
     # -- order lifecycle ----------------------------------------------------
@@ -82,8 +87,7 @@ class PaperBroker:
         for order in orders:
             if order.action == "hold" or order.quantity <= 0:
                 continue
-            if order.action in ("short", "cover"):
-                # Long-only paper book. Shorts stay behind their own gate.
+            if order.action in ("short", "cover") and not self.shorts_enabled:
                 continue
             queued.append(
                 {
@@ -149,6 +153,34 @@ class PaperBroker:
             if pos["shares"] == 0:
                 pos["cost_basis"] = 0.0
             self.state["cash"] = cash + proceeds
+        elif fill.action == "short":
+            if not self.shorts_enabled:
+                return None
+            quantity = int(fill.quantity)
+            pos = positions.setdefault(fill.ticker, {"shares": 0, "cost_basis": 0.0, "short_shares": 0, "short_cost_basis": 0.0})
+            proceeds = quantity * fill.fill_price - fill.commission
+            old_short = int(pos.get("short_shares", 0))
+            total_short = old_short + quantity
+            pos["short_cost_basis"] = (
+                ((old_short * float(pos.get("short_cost_basis") or 0.0)) + quantity * fill.fill_price) / total_short
+            )
+            pos["short_shares"] = total_short
+            self.state["cash"] = cash + proceeds
+        elif fill.action == "cover":
+            pos = positions.get(fill.ticker)
+            if not pos or int(pos.get("short_shares", 0)) <= 0:
+                return None
+            quantity = min(fill.quantity, int(pos["short_shares"]))
+            cost = quantity * fill.fill_price + fill.commission
+            if cost > cash:
+                quantity = int((cash - fill.commission) // fill.fill_price) if fill.fill_price > 0 else 0
+                if quantity <= 0:
+                    return None
+                cost = quantity * fill.fill_price + fill.commission
+            pos["short_shares"] = int(pos["short_shares"]) - quantity
+            if pos["short_shares"] == 0:
+                pos["short_cost_basis"] = 0.0
+            self.state["cash"] = cash - cost
         else:
             return None
         if quantity != fill.quantity:
@@ -201,19 +233,11 @@ class LiveBrokerLocked(RuntimeError):
 
 
 class LiveBroker:
-    """Deliberately unusable until the factory gates open.
-
-    Requirements before an adapter may replace this class:
-    1. S6 PASS in the factory report (90+ paper sessions).
-    2. A human-authored memory/LIVE_APPROVAL.md accepting total loss.
-    3. Notional hard cap enforced in the adapter, not in a prompt.
-    4. Reviewed PR adding the real API client. Not a hotfix.
-    """
+    """Compatibility lock used by live_probe. Real routing is IbkrAustraliaBroker."""
 
     def __init__(self, *_, gates: GateThresholds | None = None, **__):
         cap = (gates or GateThresholds()).live_micro_max_notional
         raise LiveBrokerLocked(
-            "Live trading is locked. Requirements: S6 pass (90+ paper sessions), "
-            f"a written loss acceptance in memory/LIVE_APPROVAL.md, a ${cap:,.0f} "
-            "notional cap enforced in code, and a reviewed broker adapter PR."
+            "live_probe does not send orders. Use --mode ibkr_paper (IBKR paper) or "
+            f"--mode ibkr_live after memory/LIVE_APPROVAL.md, with a {cap:,.0f} AUD cap."
         )

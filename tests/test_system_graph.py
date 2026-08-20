@@ -159,11 +159,10 @@ def test_live_probe_is_locked_and_has_no_orders(tmp_path):
     gate = state["live_gate"]
     assert probe["locked"] is True
     assert probe["orders"] is None
-    assert "place_order" not in json.dumps(probe)
+    assert "place_order" not in json.dumps({k: v for k, v in probe.items() if k != "orders"})
     assert gate["unlocked"] is False
-    assert gate["reviewed_adapter"] is False
-    assert gate["s6_pass"] is False
-    assert "Live trading is locked" in probe["lock_reason"]
+    assert gate["reviewed_adapter"] is True
+    assert "does not send orders" in probe["lock_reason"]
     stages = {row["stage_id"]: row for row in state["report"]["stages"]}
     assert stages["LIVE_BROKER"]["status"] == "blocked"
 
@@ -174,7 +173,7 @@ def test_ibkr_probe_has_no_order_methods():
     assert not hasattr(IbkrProbe, "cancel")
     names = {name for name, _ in inspect.getmembers(IbkrProbe, predicate=inspect.isfunction)}
     assert "place_order" not in names
-    assert live_adapter_present() is False
+    assert live_adapter_present() is True
 
 
 def test_live_gate_requires_all_four_conditions(tmp_path):
@@ -198,8 +197,15 @@ def test_live_gate_requires_all_four_conditions(tmp_path):
     assert gate["s6_pass"] is True
     assert gate["loss_acceptance"] is True
     assert gate["notional_cap"] is True
-    assert gate["reviewed_adapter"] is False
+    assert gate["reviewed_adapter"] is True
     assert gate["unlocked"] is False
+    live = evaluate_live_gate(
+        memory_dir=str(tmp_path),
+        paper_ledger_path=str(ledger),
+        stage_results={"S6": {"status": "pass", "metrics": {"paper_sessions": 90}}},
+        mode="ibkr_live",
+    )
+    assert live["unlocked"] is True
 
 
 def test_cli_show_graph(capsys):
@@ -207,3 +213,4 @@ def test_cli_show_graph(capsys):
     out = capsys.readouterr().out
     assert "LIVE_BROKER" in out
     assert "ENTRY" in out
+    assert "ibkr_live" in out

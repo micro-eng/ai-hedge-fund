@@ -53,20 +53,34 @@ By using this software, you agree to use it solely for learning purposes.
 - [Feature Requests](#feature-requests)
 - [License](#license)
 
-## Alpha Factory
+# AUD micro fund (this fork)
 
-This demo does not print money. The staged operating graph that turns it into a research desk with kill gates lives in [docs/ALPHA_FACTORY.md](docs/ALPHA_FACTORY.md).
+North star: **earn real AUD** in Australia, at Interactive Brokers Australia (AFSL 453554), on local M5 MacBooks next to project HIVE. Proprietary book — own money only.
+
+Operator instructions (logins, seed capital, HIVE bus): [docs/OPERATOR_CHECKLIST.md](docs/OPERATOR_CHECKLIST.md). Charter: [docs/NORTH_STAR.md](docs/NORTH_STAR.md).
 
 ```bash
 poetry run python -m src.factory.system --show-graph
+poetry run python -m src.factory.system --mode ibkr_paper --neutral --offline --no-follow-research-tick
+poetry run python -m src.factory.system --mode ibkr_live --neutral --offline --no-follow-research-tick
+```
+
+`live_probe` never places orders. `ibkr_paper` talks to the IBKR paper account via Gateway on the Mac. `ibkr_live` talks to real AUD after `memory/LIVE_APPROVAL.md` and `IBKR_TRANSMIT=1`. LLMs never size. Covered calls, long calls, and shorts are risk-capped. Local Ollama only — no OpenRouter on the fund path.
+
+The upstream educational demo is still in this tree. Do not confuse it with the AUD book.
+
+## Alpha Factory research graph
+
+Research ticks, critic, and paper evidence: [docs/ALPHA_FACTORY.md](docs/ALPHA_FACTORY.md).
+
+```bash
 poetry run python -m src.factory.system --mode research_tick --offline
 poetry run python -m src.factory.ralph --max-spawns 12 --offline
 poetry run python -m src.factory.system --mode paper_session --neutral --offline --no-follow-research-tick
 poetry run python -m src.factory.system --mode live_probe
-poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic
 ```
 
-One compiled graph, four modes (`research_tick`, `heartbeat`, `paper_session`, `live_probe`). Default research is **one tick**. The critic injects feedback back into the graph, writes `memory/HANDOVER.md` and `memory/PROJECT.md`, then stops. Spawn a fresh agent (Ralph) to continue. Paper sessions accumulate the S6 ledger. `LIVE_BROKER` is the Interactive Brokers wiring point and stays locked until S6 pass, written loss acceptance, a $1,000 cap in code, and a reviewed adapter PR. Architecture review: [docs/ARCHITECTURE_REVIEW.md](docs/ARCHITECTURE_REVIEW.md).
+One compiled graph, six modes (`research_tick`, `heartbeat`, `paper_session`, `live_probe`, `ibkr_paper`, `ibkr_live`). Architecture review: [docs/ARCHITECTURE_REVIEW.md](docs/ARCHITECTURE_REVIEW.md).
 
 ## Setup
 

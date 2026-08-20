@@ -1,45 +1,38 @@
-# Agent protocol for Alpha Factory
+# Agent protocol — AUD micro fund (IBKR Australia + HIVE)
 
-This graph **cannot be one-shotted**. Critic feedback is injected back into
-evidence via `REVISE`, then the spawn writes handover notes and stops.
+North star: **earn real AUD** in Australia, at Interactive Brokers Australia,
+on local M5 MacBooks next to project HIVE. This is a proprietary book of the
+operator's own money. It is not a registered fund and must not take client money.
 
-The thing you keep working on is the **unified system graph**
-(`python -m src.factory.system`). It is one LangGraph with four modes:
-`research_tick`, `heartbeat`, `paper_session`, `live_probe`. Interactive Brokers
-is a node on that graph (`LIVE_BROKER`) and it stays locked until S6 evidence,
-written loss acceptance, a $1,000 notional cap in code, and a reviewed adapter
-PR. Do not wire a live account from a chat.
+The graph (`python -m src.factory.system`) has six modes:
+
+- `research_tick` — S0–S9 + critic + Ralph
+- `heartbeat` — vendor + local Ollama fleet
+- `paper_session` — internal next-open paper ledger
+- `live_probe` — read-only IBKR inspection, **never orders**
+- `ibkr_paper` — real IBKR **paper** account via Gateway on the M5
+- `ibkr_live` — real AUD after `memory/LIVE_APPROVAL.md` and `IBKR_TRANSMIT=1`
+
+LLMs never size orders. Covered calls, long calls, and shorts go through `BookRisk`.
 
 ## Fresh agent checklist
 
-1. Read `memory/PROJECT.md`, `memory/HANDOVER.md`, and `memory/STATE.json`.
-2. Run one tick only:
+1. Read `docs/OPERATOR_CHECKLIST.md`, `docs/NORTH_STAR.md`, `memory/PROJECT.md`.
+2. Do not ask the human for IBKR passwords. Gateway stays on the Mac.
+3. Do not call OpenRouter on the fund path.
+4. One research tick unless asked to implement:
 
 ```bash
 python -m src.factory.system --mode research_tick --offline
 ```
 
-3. Do not pass `--oneshot`.
-4. Stop. Update nothing except by running the tick (it writes memory).
-5. Spawn a **new** agent / process. Ralph loop:
+IBKR paper (inject a client in tests; on the Mac, IB Gateway paper port 4002):
 
 ```bash
-python -m src.factory.ralph --max-spawns 12 --offline
+python -m src.factory.system --mode ibkr_paper --neutral --offline --no-follow-research-tick
 ```
 
-Daily paper (accumulates the S6 ledger; still not live):
+## HIVE
 
-```bash
-python -m src.factory.system --mode paper_session --neutral --offline --no-follow-research-tick
-```
-
-IBKR probe (read-only, always locked today):
-
-```bash
-python -m src.factory.system --mode live_probe
-```
-
-## Why
-
-The harsh critic must send alternatives back into the graph. A single chat that
-walks S0–S9 will skip that loop and hallucinate a finished hedge fund.
+Publish fills and critic notes to `HIVE_BUS_PATH` (default `data/hive`).
+Consume hypotheses from `data/hive/inbound/`. Never execute HIVE's orders.

@@ -8,7 +8,9 @@ Modes:
   research_tick  BOOT → S0..S9 → CRITIC → REVISE → RESEARCH → HANDOVER
   heartbeat      HEARTBEAT → emit_report
   paper_session  HEARTBEAT → paper fill/signals/rules/queue/NAV/ledger → optional Ralph
-  live_probe     HEARTBEAT → LIVE_BROKER (IbkrProbe + LiveBrokerLocked, no orders)
+  live_probe     HEARTBEAT → LIVE_BROKER (read-only, no orders)
+  ibkr_paper     HEARTBEAT → LIVE_BROKER (IBKR paper account on the M5)
+  ibkr_live      HEARTBEAT → LIVE_BROKER (real AUD after LIVE_APPROVAL.md)
 """
 
 from __future__ import annotations
@@ -41,14 +43,14 @@ from src.factory.state import FactoryState
 
 init(autoreset=True)
 
-MODES = ("research_tick", "heartbeat", "paper_session", "live_probe")
+MODES = ("research_tick", "heartbeat", "paper_session", "live_probe", "ibkr_paper", "ibkr_live")
 
 
 def _after_entry(state: FactoryState) -> str:
     mode = state.get("mode") or "research_tick"
     if mode == "research_tick":
         return "BOOT"
-    if mode in {"heartbeat", "paper_session", "live_probe"}:
+    if mode in {"heartbeat", "paper_session", "live_probe", "ibkr_paper", "ibkr_live"}:
         return "HEARTBEAT"
     return "emit_report"
 
@@ -62,7 +64,7 @@ def _after_heartbeat(state: FactoryState) -> str:
         return "emit_report"
     if mode == "paper_session":
         return "PAPER_FILL_OPEN"
-    if mode == "live_probe":
+    if mode in {"live_probe", "ibkr_paper", "ibkr_live"}:
         return "LIVE_BROKER"
     return "emit_report"
 
@@ -140,6 +142,8 @@ def _initial_system_state(
     signal_fn=None,
     fleet_probe=None,
     fleet_hosts=None,
+    ibkr_client=None,
+    ibkr_transmit: bool | None = None,
 ) -> FactoryState:
     state = _initial_state(config, evidence)
     state["mode"] = mode
@@ -152,6 +156,8 @@ def _initial_system_state(
     state["live_gate"] = {}
     state["probe_result"] = {}
     state["tick_budget"] = int(config.max_cycles_per_tick)
+    state["ibkr_client"] = ibkr_client
+    state["ibkr_transmit"] = ibkr_transmit
     if price_fn is not None:
         state["price_fn"] = price_fn
     if signal_fn is not None:
@@ -174,6 +180,8 @@ def run_system(
     signal_fn=None,
     fleet_probe=None,
     fleet_hosts=None,
+    ibkr_client=None,
+    ibkr_transmit: bool | None = None,
 ) -> FactoryState:
     if mode not in MODES:
         raise ValueError(f"Unknown mode {mode!r}. Expected one of {MODES}.")
@@ -194,6 +202,8 @@ def run_system(
             signal_fn=signal_fn,
             fleet_probe=fleet_probe,
             fleet_hosts=fleet_hosts,
+            ibkr_client=ibkr_client,
+            ibkr_transmit=ibkr_transmit,
         ),
         {"recursion_limit": 220},
     )
@@ -205,6 +215,8 @@ def system_mermaid() -> str:
     ENTRY -->|heartbeat| HEARTBEAT
     ENTRY -->|paper_session| HEARTBEAT
     ENTRY -->|live_probe| HEARTBEAT
+    ENTRY -->|ibkr_paper| HEARTBEAT
+    ENTRY -->|ibkr_live| HEARTBEAT
 
     subgraph RESEARCH["Research desk — one Ralph tick"]
       BOOT[BOOT / checkpoint]
@@ -239,7 +251,7 @@ def system_mermaid() -> str:
     end
 
     HEARTBEAT[Vendor + fleet heartbeat]
-    LIVE_BROKER[IBKR wiring point — LiveBrokerLocked]
+    LIVE_BROKER[IBKR Australia — probe / paper / live AUD]
     RALPH_TICK[Optional research tick]
     EMIT_REPORT[emit_report]
 
@@ -247,6 +259,8 @@ def system_mermaid() -> str:
     HEARTBEAT -->|green + heartbeat| EMIT_REPORT
     HEARTBEAT -->|green + paper_session| PAPER_FILL_OPEN
     HEARTBEAT -->|green + live_probe| LIVE_BROKER
+    HEARTBEAT -->|green + ibkr_paper| LIVE_BROKER
+    HEARTBEAT -->|green + ibkr_live| LIVE_BROKER
     PAPER_FILL_OPEN --> SIGNALS --> RULES_PM --> QUEUE_ORDERS --> MARK_NAV --> PAPER_LEDGER --> RALPH_TICK
     LIVE_BROKER --> EMIT_REPORT
     RALPH_TICK -->|follow_research_tick| BOOT
@@ -259,11 +273,11 @@ def system_mermaid() -> str:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Unified Alpha Factory graph. Research, paper, heartbeat, locked IBKR probe."
+        description="AUD micro fund graph. Research, paper, IBKR paper, IBKR live."
     )
     parser.add_argument("--mode", choices=MODES, default="research_tick")
-    parser.add_argument("--tickers", type=str, default="AAPL,MSFT,NVDA")
-    parser.add_argument("--benchmark", type=str, default="SPY")
+    parser.add_argument("--tickers", type=str, default="VAS,BHP,F,INTC")
+    parser.add_argument("--benchmark", type=str, default="STW")
     parser.add_argument("--date", type=str, default=datetime.now().strftime("%Y-%m-%d"))
     parser.add_argument("--evidence", type=str, default=None)
     parser.add_argument("--live-trading", action="store_true", help="Will be killed at S0. Do not use.")
@@ -289,7 +303,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def print_report(report: dict) -> None:
-    print(f"\n{Fore.WHITE}{Style.BRIGHT}ALPHA FACTORY SYSTEM{Style.RESET_ALL}")
+    print(f"\n{Fore.WHITE}{Style.BRIGHT}AUD MICRO FUND{Style.RESET_ALL}")
     print(f"mode: {report.get('mode')}")
     print(report.get("charter", ""))
     if report.get("halted"):
@@ -317,8 +331,9 @@ def print_report(report: dict) -> None:
             f"→ next `{report.get('next_stage') or 'DONE'}` (spawn {report.get('spawn')})"
         )
     print(
-        f"\n{Fore.WHITE}There is no money printer. LIVE_BROKER stays locked until S6 + "
-        f"written loss acceptance + $1,000 cap in code + a reviewed adapter PR.{Style.RESET_ALL}\n"
+        f"\n{Fore.WHITE}North star: real AUD at IBKR Australia on the M5, local inference, HIVE bus. "
+        f"live_probe never orders. ibkr_paper uses the IBKR paper account. "
+        f"ibkr_live needs LIVE_APPROVAL.md and IBKR_TRANSMIT=1.{Style.RESET_ALL}\n"
     )
 
 
@@ -351,15 +366,21 @@ def main(argv: list[str] | None = None) -> int:
     elif mode == "paper_session" and not args.follow_research_tick:
         follow = True
 
+    shorts = args.shorts or mode in {"ibkr_paper", "ibkr_live"}
+    if mode in {"ibkr_paper", "ibkr_live"}:
+        from src.factory.inference import assert_local_inference
+
+        assert_local_inference("ollama")
+
     config = FactoryConfig(
         tickers=[item.strip().upper() for item in args.tickers.split(",") if item.strip()],
         benchmark=args.benchmark.upper(),
         live_trading=args.live_trading,
         accept_loss=args.accept_loss,
-        shorts_enabled=args.shorts,
+        shorts_enabled=shorts,
         evidence_path=args.evidence,
         cost_model=CostModel(),
-        gates=GateThresholds(shorts_enabled=args.shorts),
+        gates=GateThresholds(shorts_enabled=shorts),
         research_online=not args.offline,
         memory_dir=args.memory_dir,
         persist_memory=True,
@@ -368,10 +389,11 @@ def main(argv: list[str] | None = None) -> int:
         broker_state_path=args.broker_state,
         heartbeat_path=f"{args.memory_dir}/heartbeat.json",
         follow_research_tick=follow,
+        inference_provider="ollama",
     )
 
     signal_fn = None
-    if mode == "paper_session":
+    if mode in {"paper_session", "ibkr_paper", "ibkr_live"}:
         if args.neutral:
             signal_fn = lambda tickers, as_of: {t: {} for t in tickers}  # noqa: E731
         elif args.local:
@@ -403,7 +425,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if ralph_status in {"continue", "continue_now"}:
         return 2
-    if (report.get("live_gate") or {}).get("unlocked"):
+    if mode in {"ibkr_paper", "ibkr_live"} and (report.get("session_result") or {}).get("submitted") is not None:
+        return 0 if not report.get("halted") else 2
+    if (report.get("live_gate") or {}).get("unlocked") and mode != "live_probe":
         return 0
     if mode == "live_probe":
         return 2

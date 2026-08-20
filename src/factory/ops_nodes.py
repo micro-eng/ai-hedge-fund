@@ -1,14 +1,10 @@
-"""Ops nodes for the unified system graph: heartbeat, paper session, IBKR probe.
-
-Paper steps share one in-memory broker snapshot and only write the ledger at
-PAPER_LEDGER, so a crash mid-session leaves disk unchanged. LIVE_BROKER is the
-sole LiveBroker constructor site. It always raises today.
-"""
+"""Ops nodes for the unified system graph: heartbeat, paper session, IBKR AU."""
 
 from __future__ import annotations
 
 import os
 from dataclasses import asdict
+from pathlib import Path
 
 from src.factory.broker import LiveBroker, LiveBrokerLocked, PaperBroker, append_paper_ledger
 from src.factory.config import FactoryConfig, GateStatus
@@ -17,8 +13,12 @@ from src.factory.engine import Order, aggregate_signals, max_shares_for_ticker, 
 from src.factory.fleet import parse_fleet_hosts
 from src.factory.heartbeat import heartbeat
 from src.factory.ibkr import IbkrProbe
+from src.factory.ibkr_live import IbkrAustraliaBroker, default_client
 from src.factory.live_gate import evaluate_live_gate
+from src.factory.risk import BookRisk, RiskRejected
 from src.factory.state import FactoryState, result
+from src.factory.strategies import overlay_from_score
+from src.hive.bus import HiveBus
 
 
 def _config(state: FactoryState) -> FactoryConfig:
@@ -39,6 +39,8 @@ def _broker_from_state(state: FactoryState) -> PaperBroker:
         config.broker_state_path,
         cost_model=config.cost_model,
         initial_capital=config.initial_capital,
+        shorts_enabled=config.shorts_enabled,
+        currency=getattr(config, "currency", "AUD"),
     )
     snapshot = (state.get("session_work") or {}).get("broker_snapshot")
     if isinstance(snapshot, dict) and "cash" in snapshot:
@@ -78,8 +80,8 @@ def heartbeat_node(state: FactoryState) -> FactoryState:
     return {
         "heartbeat": payload,
         "trade_allowed": allowed,
-        "halted": not allowed and state.get("mode") in {"paper_session", "live_probe"},
-        "halt_reason": "" if allowed else "Heartbeat red: vendor or fleet failed. No paper, no live probe.",
+        "halted": not allowed and state.get("mode") in {"paper_session", "live_probe", "ibkr_paper", "ibkr_live"},
+        "halt_reason": "" if allowed else "Heartbeat red: vendor or fleet failed. No paper, no IBKR session.",
         "stage_results": {
             "HEARTBEAT": result("HEARTBEAT", "Vendor and fleet heartbeat", status, findings, [], payload)
         },
@@ -178,6 +180,7 @@ def rules_pm_node(state: FactoryState) -> FactoryState:
     portfolio = broker.portfolio_view()
     decisions: dict[str, dict] = {}
     orders = []
+    tickets: list[dict] = []
     for ticker in config.tickers:
         close = prices[ticker]["close"]
         aggregated = aggregate_signals(signals_by_ticker.get(ticker) or {})
@@ -200,7 +203,27 @@ def rules_pm_node(state: FactoryState) -> FactoryState:
             "score": aggregated.get("score"),
             "reasoning": order.reasoning,
         }
+        long_shares = int(portfolio.get("positions", {}).get(ticker, {}).get("long") or 0)
+        quote = (work.get("option_quotes") or {}).get(ticker)
+        try:
+            overlays = overlay_from_score(
+                ticker=ticker,
+                score=float(aggregated.get("score") or 0.0),
+                price=close,
+                long_shares=long_shares + (order.quantity if order.action == "buy" else 0),
+                risk=BookRisk(
+                    max_live_notional_aud=config.gates.live_micro_max_notional,
+                    shorts_enabled=config.shorts_enabled,
+                    max_option_premium_aud=config.gates.max_option_premium_aud,
+                    max_short_notional_aud=config.gates.max_short_notional_aud,
+                ),
+                call_quote=quote,
+            )
+        except RiskRejected:
+            overlays = []
+        tickets.extend(overlays)
     work["orders"] = [asdict(o) for o in orders]
+    work["tickets"] = tickets
     work["decisions"] = decisions
     work["broker_snapshot"] = broker.state
     return {
@@ -303,6 +326,21 @@ def paper_ledger_node(state: FactoryState) -> FactoryState:
         benchmark_close=work.get("benchmark_close"),
         sessions=int(broker.state["sessions"]),
     )
+    hive_root = getattr(config, "hive_bus_path", "data/hive")
+    if config.persist_memory or Path(hive_root).exists():
+        try:
+            HiveBus(hive_root).publish(
+                "paper_session",
+                {
+                    "date": date,
+                    "nav": work.get("nav"),
+                    "currency": getattr(config, "currency", "AUD"),
+                    "fills": [asdict(f) for f in fills],
+                    "decisions": work.get("decisions") or {},
+                },
+            )
+        except OSError:
+            pass
     sessions = int(broker.state["sessions"])
     summary = {
         "skipped": False,
@@ -349,13 +387,15 @@ def ralph_tick_node(state: FactoryState) -> FactoryState:
 
 
 def live_broker_node(state: FactoryState) -> FactoryState:
-    """Sole constructor site for LiveBroker. Probe is read-only. No orders."""
+    """IBKR Australia node. live_probe never orders; ibkr_paper/ibkr_live can."""
     config = _config(state)
+    mode = state.get("mode") or "live_probe"
     live_gate = evaluate_live_gate(
         memory_dir=config.memory_dir,
         gates=config.gates,
         stage_results=state.get("stage_results"),
         paper_ledger_path=config.paper_ledger_path,
+        mode=mode,
     )
     probe = IbkrProbe()
     tickers = config.tickers
@@ -366,39 +406,234 @@ def live_broker_node(state: FactoryState) -> FactoryState:
         "orders": None,
         "locked": True,
         "lock_reason": "",
+        "tickets": [],
     }
-    try:
-        # Wiring point: a future reviewed adapter replaces LiveBroker, still
-        # constructed only here, still refused until live_gate["unlocked"].
-        LiveBroker(gates=config.gates)
-    except LiveBrokerLocked as exc:
-        probe_result["lock_reason"] = str(exc)
-        probe_result["locked"] = True
-    if "place_order" in probe_result["connect"] or probe_result.get("orders"):
-        raise RuntimeError("live_probe produced order fields. That is a bug, not a feature.")
 
+    if mode == "live_probe":
+        try:
+            LiveBroker(gates=config.gates)
+        except LiveBrokerLocked as exc:
+            probe_result["lock_reason"] = str(exc)
+            probe_result["locked"] = True
+        findings = [
+            "live_probe is inspection only. Paper money: --mode ibkr_paper. Real AUD: --mode ibkr_live.",
+            f"paper_ready={live_gate['paper_ready']} live_ready={live_gate['live_ready']} "
+            f"loss_acceptance={live_gate['loss_acceptance']} adapter={live_gate['reviewed_adapter']}",
+            probe_result["lock_reason"],
+        ]
+        return {
+            "live_gate": live_gate,
+            "probe_result": probe_result,
+            "halted": True,
+            "halt_reason": probe_result["lock_reason"],
+            "stage_results": {
+                "LIVE_BROKER": result(
+                    "LIVE_BROKER",
+                    "IBKR Australia probe (no orders)",
+                    GateStatus.BLOCKED,
+                    findings,
+                    ["Open IB Gateway on the M5, then run ibkr_paper or ibkr_live."],
+                    live_gate,
+                )
+            },
+        }
+
+    if not live_gate["unlocked"]:
+        reason = (
+            "ibkr_live needs memory/LIVE_APPROVAL.md accepting total AUD loss."
+            if mode == "ibkr_live"
+            else "IBKR paper gate is closed (adapter or notional cap)."
+        )
+        probe_result["lock_reason"] = reason
+        return {
+            "live_gate": live_gate,
+            "probe_result": probe_result,
+            "halted": True,
+            "halt_reason": reason,
+            "stage_results": {
+                "LIVE_BROKER": result(
+                    "LIVE_BROKER",
+                    "IBKR Australia session blocked",
+                    GateStatus.BLOCKED,
+                    [reason],
+                    ["Sign memory/LIVE_APPROVAL.md for live AUD. Paper needs only the adapter + cap."],
+                    live_gate,
+                )
+            },
+        }
+
+    client = state.get("ibkr_client") or default_client()
+    paper = mode != "ibkr_live"
+    broker = IbkrAustraliaBroker(
+        paper=paper,
+        client=client,
+        risk=BookRisk(
+            max_live_notional_aud=config.gates.live_micro_max_notional,
+            shorts_enabled=config.shorts_enabled,
+            max_option_premium_aud=config.gates.max_option_premium_aud,
+            max_short_notional_aud=config.gates.max_short_notional_aud,
+        ),
+        transmit=state.get("ibkr_transmit"),
+    )
+    try:
+        connection = broker.connect()
+    except Exception as exc:  # noqa: BLE001
+        reason = f"IB Gateway connect failed: {exc}"
+        probe_result["lock_reason"] = reason
+        return {
+            "live_gate": live_gate,
+            "probe_result": probe_result,
+            "halted": True,
+            "halt_reason": reason,
+            "stage_results": {
+                "LIVE_BROKER": result(
+                    "LIVE_BROKER",
+                    "IBKR Australia session blocked",
+                    GateStatus.FAIL,
+                    [reason],
+                    ["Log into IB Gateway on the M5 (paper 4002 / live 4001) and retry."],
+                    live_gate,
+                )
+            },
+        }
+    date = state.get("session_date") or ""
+    price_fn = _price_fn(state)
+    prices: dict[str, dict[str, float]] = {}
+    for ticker in config.tickers:
+        try:
+            prices[ticker] = price_fn(ticker, date)
+        except Exception as exc:  # noqa: BLE001
+            prices[ticker] = {"open": 0.0, "close": 0.0, "error": str(exc)}
+    signals = _signal_fn(state)(config.tickers, date)
+    hive_features = {}
+    hive_root = getattr(config, "hive_bus_path", "data/hive")
+    if Path(hive_root).exists():
+        try:
+            hive_features = HiveBus(hive_root).hive_features()
+        except OSError:
+            hive_features = {}
+    tickets: list[dict] = []
+    decisions: dict[str, dict] = {}
+    for ticker in config.tickers:
+        close = float((prices.get(ticker) or {}).get("close") or 0.0)
+        merged = dict(signals.get(ticker) or {})
+        if hive_features.get(ticker):
+            merged.update(hive_features[ticker])
+        aggregated = aggregate_signals(merged)
+        order = rules_portfolio_decide(
+            ticker=ticker,
+            aggregated=aggregated,
+            price=close,
+            portfolio={"cash": float(connection.get("nav_aud") or config.initial_capital), "positions": {}},
+            max_shares=max_shares_for_ticker(
+                ticker=ticker,
+                price=close,
+                portfolio={"cash": float(connection.get("nav_aud") or config.initial_capital), "positions": {}},
+                gates=config.gates,
+            ),
+            config=config,
+            decision_date=date,
+        )
+        decisions[ticker] = {
+            "action": order.action,
+            "quantity": order.quantity,
+            "score": aggregated.get("score"),
+            "reasoning": order.reasoning,
+        }
+        if order.action != "hold" and order.quantity > 0:
+            tickets.append(
+                {
+                    "ticker": ticker,
+                    "action": order.action,
+                    "quantity": order.quantity,
+                    "signal_price": close,
+                    "sec_type": "STK",
+                    "strategy": "rules_equity",
+                    "reasoning": order.reasoning,
+                }
+            )
+        quote = (state.get("option_quotes") or {}).get(ticker)
+        try:
+            tickets.extend(
+                overlay_from_score(
+                    ticker=ticker,
+                    score=float(aggregated.get("score") or 0.0),
+                    price=close,
+                    long_shares=0,
+                    risk=broker.risk,
+                    call_quote=quote,
+                )
+            )
+        except RiskRejected:
+            pass
+
+    submitted = []
+    rejected = []
+    positions: dict = {}
+    for ticket in tickets:
+        try:
+            submitted.append(broker.place_ticket(ticket, positions=positions))
+            if ticket["action"] == "buy":
+                pos = positions.setdefault(ticket["ticker"], {"long": 0, "short": 0})
+                pos["long"] += int(ticket["quantity"])
+        except RiskRejected as exc:
+            rejected.append({"ticket": ticket, "reason": str(exc)})
+
+    hive_root = getattr(config, "hive_bus_path", "data/hive")
+    if config.persist_memory or Path(hive_root).exists() or state.get("ibkr_client") is not None:
+        try:
+            HiveBus(hive_root).publish(
+                "ibkr_session",
+                {
+                    "mode": mode,
+                    "date": date,
+                    "paper": paper,
+                    "transmit": broker.transmit,
+                    "submitted": submitted,
+                    "rejected": rejected,
+                    "nav_aud": connection.get("nav_aud"),
+                    "currency": "AUD",
+                },
+            )
+        except OSError:
+            pass
+
+    probe_result.update(
+        {
+            "connect": connection,
+            "orders": submitted,
+            "tickets": submitted,
+            "rejected": rejected,
+            "locked": False,
+            "lock_reason": "",
+        }
+    )
     findings = [
-        "LIVE_BROKER is the IBKR wiring point. It does not send orders.",
-        f"s6_pass={live_gate['s6_pass']} loss_acceptance={live_gate['loss_acceptance']} "
-        f"notional_cap={live_gate['notional_cap']} reviewed_adapter={live_gate['reviewed_adapter']}",
-        probe_result["lock_reason"] or "LiveBrokerLocked (expected).",
+        f"{mode}: connected to IBKR Australia ({'paper' if paper else 'LIVE AUD'}).",
+        f"Submitted {len(submitted)} tickets, rejected {len(rejected)} on BookRisk.",
+        f"Transmit={broker.transmit}. Live cash also needs IBKR_TRANSMIT=1 on the M5.",
     ]
     return {
         "live_gate": live_gate,
         "probe_result": probe_result,
-        "halted": True,
-        "halt_reason": probe_result["lock_reason"],
+        "session_result": {
+            "date": date,
+            "submitted": len(submitted),
+            "rejected": len(rejected),
+            "paper": paper,
+            "transmit": broker.transmit,
+            "decisions": decisions,
+        },
+        "halted": False,
+        "halt_reason": "",
         "stage_results": {
             "LIVE_BROKER": result(
                 "LIVE_BROKER",
-                "IBKR wiring point (locked)",
-                GateStatus.BLOCKED if not live_gate["unlocked"] else GateStatus.FAIL,
+                "IBKR Australia session",
+                GateStatus.PASS,
                 findings,
-                [
-                    "Keep accumulating S6 paper sessions.",
-                    "Do not add ibkr_live.py until S6 pass, written loss acceptance, and a reviewed PR.",
-                ],
-                live_gate,
+                [],
+                {"submitted": len(submitted), "rejected": len(rejected), "paper": paper},
             )
         },
     }

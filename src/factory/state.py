@@ -58,6 +58,9 @@ class FactoryState(TypedDict, total=False):
     signal_fn: Any
     fleet_probe: Any
     fleet_hosts: list
+    ibkr_client: Any
+    ibkr_transmit: bool | None
+    option_quotes: dict
 
 
 def result(

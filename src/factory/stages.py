@@ -377,17 +377,17 @@ def stage_s7_live_micro(state: FactoryState) -> FactoryState:
     spec = SPECS["S7"]
     config = _config(state)
     findings = [
-        f"Live micro cap is ${config.gates.live_micro_max_notional:,.0f} notional.",
+        f"Live micro cap is AUD {config.gates.live_micro_max_notional:,.0f} notional.",
         f"Daily kill {config.gates.max_daily_loss_pct:.1f}%, weekly kill {config.gates.max_weekly_loss_pct:.1f}%.",
-        "This repository still has no broker adapter. That is intentional.",
+        "Venue is Interactive Brokers Australia (AFSL 453554). Adapter: src/factory/ibkr_live.py.",
     ]
     if not config.accept_loss:
         stage_result = result(
             spec.stage_id,
             spec.name,
             GateStatus.BLOCKED,
-            findings + ["accept_loss is false. Live tickets are refused."],
-            ["Do not add a broker until S6 has passed and a human accepts losses in writing."],
+            findings + ["accept_loss is false. Live tickets stay blocked until LIVE_APPROVAL.md."],
+            ["Sign memory/LIVE_APPROVAL.md then run --mode ibkr_live on the M5 next to IB Gateway."],
         )
         return _halt(state, "S7", stage_result)
 
@@ -395,8 +395,8 @@ def stage_s7_live_micro(state: FactoryState) -> FactoryState:
         spec.stage_id,
         spec.name,
         GateStatus.BLOCKED,
-        findings + ["Broker integration is out of scope until paper evidence exists in production."],
-        ["Keep this node as a locked door."],
+        findings + ["Live cash executes only from --mode ibkr_live with LIVE_APPROVAL.md and IB Gateway on the M5."],
+        ["Deposit AUD in IBKR Client Portal. Do not send capital to an agent."],
     )
     return _halt(state, "S7", stage_result)
 

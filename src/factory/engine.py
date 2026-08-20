@@ -337,7 +337,7 @@ def evaluate_research_gates(
             findings.append(f"Excess vs benchmark {excess:.2%} below minimum.")
         if excess is None:
             status = GateStatus.BLOCKED if status != GateStatus.FAIL else status
-            findings.append("Benchmark returns missing; cannot claim edge versus SPY.")
+            findings.append("Benchmark returns missing; cannot claim edge versus the benchmark.")
 
     if status == GateStatus.PASS and not findings:
         findings.append("Research gates cleared on the supplied evidence.")

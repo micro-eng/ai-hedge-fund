@@ -40,9 +40,13 @@ class GateThresholds(BaseModel):
     max_daily_loss_pct: float = 2.0
     max_weekly_loss_pct: float = 5.0
     walk_forward_pass_ratio: float = 0.60
-    live_micro_max_notional: float = 1000.0
+    live_micro_max_notional: float = 5_000.0
     shorts_enabled: bool = False
     min_alternatives: int = 3
+    max_option_premium_aud: float = 250.0
+    max_short_notional_aud: float = 2_000.0
+    covered_calls_enabled: bool = True
+    long_calls_enabled: bool = True
 
 
 class StageSpec(BaseModel):
@@ -54,26 +58,32 @@ class StageSpec(BaseModel):
 
 
 FACTORY_CHARTER = {
-    "title": "Alpha Factory Charter",
+    "title": "AUD Micro Fund Charter",
     "live_trading_default": False,
+    "jurisdiction": "Australia",
+    "legal_entity_venue": "Interactive Brokers Australia Pty Ltd (AFSL 453554)",
+    "base_currency": "AUD",
+    "inference": "Local Ollama/MLX on M5 MacBooks. No OpenRouter on the fund path.",
     "premise": (
-        "There is no money printer. This pipeline turns the educational "
-        "multi-agent demo into a research desk that is only allowed to "
-        "touch real capital after independent evidence gates pass."
+        "This is a proprietary Australian book. It exists to earn real AUD after costs, "
+        "inside Australian law, at IBKR Australia, on local hardware shared with project HIVE. "
+        "It is not a registered managed fund and must not take other people's money. "
+        "LLMs never size orders. Covered calls, long calls, and shorts are defined-risk only."
     ),
     "non_goals": [
         "Guaranteed profit or 'set and forget' automation",
         "Using celebrity-investor prompts as an edge",
-        "Same-bar fills, zero-cost backtests, or look-ahead data",
-        "Live brokerage orders without a human-confirmed kill switch",
+        "Metered OpenRouter / cloud LLM calls on the trading path",
+        "A registered MIS or AFSL fund for external investors",
+        "Naked short calls or unbounded shorts",
         "A single causal story for any S4+ PASS",
     ],
-    "benchmark": "SPY",
-    "decision_authority": "Rules engine proposes; critic red-teams; human approves live tickets",
+    "benchmark": "STW",
+    "decision_authority": "Rules engine proposes; critic red-teams; IBKR Gateway on the M5 executes; human signs live cash",
     "critic": (
         "A harsh red-team node reviews every stage, injects feedback back through REVISE, "
-        "and when idle researches papers. One spawn is one tick; Ralph loops plus handover "
-        "and project memory walk the rest of the graph with fresh agents."
+        "and when idle researches papers. HIVE may write hypotheses onto the bus; this fund "
+        "writes fills and PnL. Neither side places the other's orders."
     ),
 }
 
@@ -82,8 +92,8 @@ STAGE_SPECS: list[StageSpec] = [
     StageSpec(
         stage_id="S0",
         name="Charter and constraints",
-        purpose="Lock live trading off, freeze universe, name the benchmark, and refuse guaranteed-profit framing.",
-        kill_if="Operator requests live capital before any evidence stage has passed.",
+        purpose="Freeze the AUD proprietary charter: IBKR AU, local inference, HIVE bus, no external clients.",
+        kill_if="Research tick requests live capital, LLM sizing, or a cloud LLM provider.",
         next_stage="S1",
     ),
     StageSpec(
@@ -131,8 +141,8 @@ STAGE_SPECS: list[StageSpec] = [
     StageSpec(
         stage_id="S7",
         name="Live micro capital",
-        purpose="At most $1,000 notional, daily/weekly loss kills, human confirm, broker fills only.",
-        kill_if="Any daily loss beyond 2%, weekly beyond 5%, or unattended live orders.",
+        purpose="IBKR Australia live AUD book, hard notional cap, daily/weekly kills, human LIVE_APPROVAL.md.",
+        kill_if="Any daily loss beyond 2%, weekly beyond 5%, missing approval, or transmit without Gateway on the M5.",
         next_stage="S8",
     ),
     StageSpec(
@@ -153,14 +163,18 @@ STAGE_SPECS: list[StageSpec] = [
 
 
 class FactoryConfig(BaseModel):
-    tickers: list[str] = Field(default_factory=lambda: ["AAPL", "MSFT", "NVDA"])
-    benchmark: str = "SPY"
-    initial_capital: float = 100_000.0
+    tickers: list[str] = Field(default_factory=lambda: ["VAS", "BHP", "F", "INTC"])
+    benchmark: str = "STW"
+    initial_capital: float = 5_000.0
+    currency: str = "AUD"
+    venue: str = "IBKR_AU"
     live_trading: bool = False
     accept_loss: bool = False
     shorts_enabled: bool = False
     portfolio_mode: Literal["rules", "llm"] = "rules"
     fill_model: Literal["same_bar_close", "next_open"] = "next_open"
+    inference_provider: str = "ollama"
+    hive_bus_path: str = "data/hive"
     cost_model: CostModel = Field(default_factory=CostModel)
     gates: GateThresholds = Field(default_factory=GateThresholds)
     evidence_path: str | None = None

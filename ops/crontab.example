@@ -1,16 +1,17 @@
-# Alpha Factory ops schedule (crontab -e), times in UTC for US market close 20:00/21:00.
-# The unified system graph owns sequencing. Cron only says "tick now, mode=X".
-# Heartbeat is an in-graph node: red pulse never reaches paper fills or LIVE_BROKER.
+# AUD micro fund — crontab on the M5, times in Australia/Sydney.
+# crontab -e, then: CRON_TZ=Australia/Sydney
+# The unified graph owns sequencing. Cron only chooses a mode.
 
-# Optional pulse-only (alert / debug). Exit 1 = red.
-# 5 21 * * 1-5  cd /srv/ai-hedge-fund && poetry run python -m src.factory.system --mode heartbeat --tickers AAPL,MSFT,NVDA >> logs/heartbeat.log 2>&1
+# Heartbeat (vendor + local Ollama). Exit 1 = red.
+# 5 10 * * 1-5  cd $HOME/ai-hedge-fund && poetry run python -m src.factory.system --mode heartbeat --tickers VAS,BHP,F,INTC >> logs/heartbeat.log 2>&1
 
-# One invoke: heartbeat → paper session (next-open fills, rules PM, S6 ledger) → one Ralph research tick.
-15 21 * * 1-5 cd /srv/ai-hedge-fund && poetry run python -m src.factory.system --mode paper_session --tickers AAPL,MSFT,NVDA --local --offline --follow-research-tick >> logs/system.log 2>&1
+# ASX cash: after the 16:00 close.
+20 16 * * 1-5 cd $HOME/ai-hedge-fund && poetry run python -m src.factory.system --mode ibkr_paper --tickers VAS,BHP --benchmark STW --local --offline --neutral --no-follow-research-tick >> logs/asx.log 2>&1
 
-# IBKR is not on the cron. Probe by hand when you want to see the lock:
-# poetry run python -m src.factory.system --mode live_probe --offline
+# US options / shorts: morning Sydney = US afternoon/evening.
+15 7 * * 2-6 cd $HOME/ai-hedge-fund && poetry run python -m src.factory.system --mode ibkr_paper --tickers F,INTC --benchmark STW --local --offline --neutral --no-follow-research-tick >> logs/us.log 2>&1
 
-# Fleet definition lives in the environment, e.g. in /etc/environment or the shell profile:
-# OLLAMA_FLEET="http://mbp1.local:11434,http://mbp2.local:11434,http://mbp3.local:11434,http://mbp4.local:11434"
-# FUNDAMENTALS_EMBARGO_DAYS=45
+# Flip ibkr_paper → ibkr_live only after memory/LIVE_APPROVAL.md and IBKR_TRANSMIT=1.
+
+# OLLAMA_FLEET="http://127.0.0.1:11434,http://hive-m5.local:11434"
+# HIVE_BUS_PATH="$HOME/hive-bus"

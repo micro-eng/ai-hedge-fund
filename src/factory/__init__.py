@@ -1,9 +1,6 @@
-"""Alpha Factory: staged research-to-live pipeline with hard kill gates.
+"""AUD micro fund: IBKR Australia, local M5 inference, HIVE learning bus.
 
-This package does not print money. It enforces a sequence of evidence
-gates so the existing educational hedge-fund demo cannot be mistaken
-for a live trading system. Later stages stay blocked until earlier
-stages produce passing evidence.
+Proprietary book. Own capital only. LLMs never size orders.
 """
 
 from src.factory.config import FACTORY_CHARTER, STAGE_SPECS, GateStatus

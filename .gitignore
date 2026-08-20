@@ -46,9 +46,10 @@ Thumbs.db
 # Txt files
 *.txt
 
-# Factory paper ledgers
+# Factory paper ledgers and HIVE bus (local runtime)
 data/factory/*.jsonl
 data/factory/paper_broker.json
+data/hive/
 
 # Ralph living memory (templates in memory/PROJECT.md are committed)
 memory/STATE.json
