@@ -76,7 +76,45 @@ flowchart TD
 
     KILL[[KILL / recycle]]
 
-    S0 --> S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8 --> S9
+    S0 --> CRITIC
+    S1 --> CRITIC
+    S2 --> CRITIC
+    S3 --> CRITIC
+    S4 --> CRITIC
+    S5 --> CRITIC
+    S6 --> CRITIC
+    S7 --> CRITIC
+    S8 --> CRITIC
+    S9 --> CRITIC
+
+    subgraph CRITIC["Harsh critic"]
+      C1[Attack the plan]
+      C2[Attack the execution]
+      C3[Force alternative hypotheses]
+      C4{Blocking a false PASS?}
+    end
+
+    subgraph RESEARCH["Idle research"]
+      R1[arXiv]
+      R2[HF papers]
+      R3[Semantic Scholar]
+      R4[Seed blogs / AQR / SSRN]
+      R5[(Playbook)]
+    end
+
+    CRITIC --> C4
+    C4 -->|yes: reject single-story PASS| KILL
+    C4 -->|no: dissent recorded| S1
+    C4 -->|no: dissent recorded| S2
+    C4 -->|no: dissent recorded| S3
+    C4 -->|no: dissent recorded| S4
+    C4 -->|no: dissent recorded| S5
+    C4 -->|no: dissent recorded| S6
+    C4 -->|no: dissent recorded| S7
+    C4 -->|no: dissent recorded| S8
+    C4 -->|no: dissent recorded| S9
+    C4 -->|idle: not blocking| RESEARCH
+    RESEARCH --> R5
     S0 -->|live requested| KILL
     S1 -->|look-ahead| KILL
     S2 -->|LLM sizes orders| KILL
@@ -89,7 +127,9 @@ flowchart TD
     S9 -->|unexplained drift| KILL
 ```
 
-The factory graph in code is `src/factory/graph.py`. Each node writes a status of `pass`, `fail`, `blocked`, or `kill`. Fail/block/kill stop the run. They never skip forward.
+The factory graph in code is `src/factory/graph.py`. Each pipeline node writes `pass`, `fail`, `blocked`, or `kill`. After every stage, **CRITIC** red-teams the work. A pretty S4 PASS with no competing tests is rejected. When the critic is not blocking, **RESEARCH** harvests arXiv, Hugging Face papers, Semantic Scholar, and a seed library of practitioner notes into the playbook.
+
+Fail/block/kill still stop promotion. They never skip forward.
 
 ## Daily execution graph
 
@@ -119,6 +159,27 @@ Demo mode (`src/backtester.py` without `--realistic`) still fills at the decisio
 
 ---
 
+## Harsh critic and idle research
+
+The critic is a first-class graph node, not a comment in the README.
+
+**When a stage just ran**, the critic attacks planning and execution in writing, then forces at least three alternative hypotheses with tests. Plumbing PASSes (S0–S3) are allowed through with dissent. S4+ PASSes without competing explanations, a trial count / deflated Sharpe, cost stress, and (for a tiny mega-cap book) SPY residualization are **rejected**. You do not get to keep a single story.
+
+**When the critic is not blocking** — the stage already failed/blocked honestly, or dissent was recorded and the run may advance — it switches to research mode and widens the playbook from:
+
+| Source | What it is for |
+| --- | --- |
+| Seed library | Bailey DSR, Harvey/Liu/Zhu, López de Prado PBO/AFML, Gu-Kelly-Xiu, Lopez-Lira/Tang LLM headlines, Almgren–Chriss, AQR cost notes |
+| arXiv API | Live papers matching the halted stage |
+| Hugging Face papers | Same queries via `huggingface.co/api/papers/search` |
+| Semantic Scholar | Title/abstract harvest |
+
+Entries append to `data/factory/playbook.jsonl`. CLI defaults to online harvest; `--offline` uses the seed library only.
+
+The critic will not add more celebrity-investor agents. Typical forced alternatives: mega-cap beta, restatement leak, LLM confidence as prose, unstressed costs, walk-forward that saw the answer.
+
+---
+
 ## S0 — Charter and constraints
 
 **Purpose.** Freeze the rules of the game before anyone looks at a backtest.
@@ -132,7 +193,7 @@ Demo mode (`src/backtester.py` without `--realistic`) still fills at the decisio
 | Shorts | off |
 | Name cap | 20% of book |
 | Gross exposure | 120% |
-| Decision authority | Rules propose; a human would have to approve any future live ticket |
+| Decision authority | Rules propose; critic red-teams; a human would have to approve any future live ticket |
 
 **Inputs.** Universe list, cash, cost model.
 
@@ -358,15 +419,18 @@ Breach with no human response kills the book. Explained decay recycles to S2.
 | S1 | Prefetch no longer end-date leaks; next-open path | True PIT vendor, corp actions |
 | S2 | Deterministic aggregator | Residual factors, unique data |
 | S3 | Rules PM + 20% cap | Turnover penalty, sector caps |
-| S4 | Cost model, next-open fills, gate math | Full realistic backtest report writer vs SPY |
+| S4 | Cost model, next-open fills, gate math, **critic rejects single-story PASSes** | Full realistic backtest report writer vs SPY |
 | S5–S9 | Nodes that **block** until evidence exists | Fold runner, paper loop, broker, monitors |
+| CRITIC | Deterministic red-team + forced alternatives | Optional LLM prose on top of the same attacks |
+| RESEARCH | Seed library + arXiv/HF/S2 harvest | Firecrawl blog crawl, SSRN bulk |
 
 That split is the product. A graph that “plans and executes a money printer” would be a lie. This graph plans honestly and executes only the stages that can be proven.
 
 ## Runbook
 
 1. Read the charter. If you need guaranteed profit, stop.
-2. `poetry run python -m src.factory.run` — expect S4 blocked.
+2. `poetry run python -m src.factory.run` — expect S4 blocked, plus a critic attack and a playbook dump.
+3. `poetry run python -m src.factory.run --offline` — same gates, seed library only.
 3. `poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic` — research sim, still not live.
 4. Export a report JSON with equity, daily returns, and SPY returns.
 5. Re-run the factory with `--evidence`. If S4 fails, recycle features. Do not loosen gates.

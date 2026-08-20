@@ -9,6 +9,10 @@ def merge_dicts(left: dict, right: dict) -> dict:
     return {**left, **right}
 
 
+def merge_lists(left: list, right: list) -> list:
+    return list(left or []) + list(right or [])
+
+
 class StageResult(TypedDict, total=False):
     stage_id: str
     name: str
@@ -26,6 +30,9 @@ class FactoryState(TypedDict, total=False):
     stage_results: Annotated[dict[str, StageResult], merge_dicts]
     evidence: dict[str, Any]
     report: dict[str, Any]
+    critic_reviews: Annotated[list, merge_lists]
+    playbook: list
+    critic_verdict: str
 
 
 def result(

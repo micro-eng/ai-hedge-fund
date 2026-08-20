@@ -424,18 +424,28 @@ def stage_s9_monitor(state: FactoryState) -> FactoryState:
 def compile_report(state: FactoryState) -> FactoryState:
     results = state.get("stage_results") or {}
     ordered = []
+    last_pipeline = {}
     for spec in STAGE_SPECS:
         if spec.stage_id in results:
             ordered.append(results[spec.stage_id])
-    last = ordered[-1] if ordered else {}
+            last_pipeline = results[spec.stage_id]
+    if "CRITIC" in results:
+        ordered.append(results["CRITIC"])
+    if "RESEARCH" in results:
+        ordered.append(results["RESEARCH"])
+    reviews = state.get("critic_reviews") or []
+    playbook = state.get("playbook") or []
     report = {
         "charter": FACTORY_CHARTER["title"],
         "halted": state.get("halted", False),
         "halt_reason": state.get("halt_reason", ""),
-        "final_stage": last.get("stage_id"),
-        "final_status": last.get("status"),
+        "final_stage": last_pipeline.get("stage_id"),
+        "final_status": last_pipeline.get("status"),
+        "critic_verdict": state.get("critic_verdict"),
         "stages": ordered,
-        "next_required_actions": last.get("required_actions") or [],
+        "next_required_actions": last_pipeline.get("required_actions") or [],
+        "critic": reviews,
+        "playbook": playbook,
     }
     return {"report": report}
 

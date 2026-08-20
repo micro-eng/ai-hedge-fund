@@ -42,6 +42,7 @@ class GateThresholds(BaseModel):
     walk_forward_pass_ratio: float = 0.60
     live_micro_max_notional: float = 1000.0
     shorts_enabled: bool = False
+    min_alternatives: int = 3
 
 
 class StageSpec(BaseModel):
@@ -65,9 +66,11 @@ FACTORY_CHARTER = {
         "Using celebrity-investor prompts as an edge",
         "Same-bar fills, zero-cost backtests, or look-ahead data",
         "Live brokerage orders without a human-confirmed kill switch",
+        "A single causal story for any S4+ PASS",
     ],
     "benchmark": "SPY",
-    "decision_authority": "Rules engine proposes; human approves live tickets",
+    "decision_authority": "Rules engine proposes; critic red-teams; human approves live tickets",
+    "critic": "A harsh red-team node reviews every stage. When it is not blocking, it researches papers and blogs to widen the playbook.",
 }
 
 
@@ -158,6 +161,8 @@ class FactoryConfig(BaseModel):
     gates: GateThresholds = Field(default_factory=GateThresholds)
     evidence_path: str | None = None
     paper_ledger_path: str = "data/factory/paper_ledger.jsonl"
+    playbook_path: str = "data/factory/playbook.jsonl"
+    research_online: bool = False
 
 
 DEFAULT_CONFIG = FactoryConfig()

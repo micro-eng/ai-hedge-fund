@@ -1,36 +1,52 @@
-"""Executable Alpha Factory graph. Stages run in order and halt on fail/block/kill."""
+"""Executable Alpha Factory graph. Stages run in order and halt on fail/block/kill.
+
+Every stage is red-teamed by CRITIC. When the critic is not blocking a false
+PASS, RESEARCH harvests papers and blogs into the playbook.
+"""
 
 from __future__ import annotations
 
 from langgraph.graph import END, StateGraph
 
 from src.factory.config import STAGE_SPECS, FactoryConfig
+from src.factory.review import critic_node, research_node
 from src.factory.stages import STAGE_NODES, compile_report, load_evidence
 from src.factory.state import FactoryState
 
+SPECS = {spec.stage_id: spec for spec in STAGE_SPECS}
 
-def _router(next_stage: str | None):
-    def _route(state: FactoryState) -> str:
-        if state.get("halted") or not next_stage:
-            return "emit_report"
-        return next_stage
 
-    return _route
+def _after_stage(_state: FactoryState) -> str:
+    return "CRITIC"
+
+
+def _after_critic(state: FactoryState) -> str:
+    if state.get("halted") or state.get("critic_verdict") == "reject":
+        return "RESEARCH"
+    spec = SPECS.get(state.get("current_stage") or "")
+    nxt = spec.next_stage if spec else None
+    if not nxt:
+        return "RESEARCH"
+    return nxt
 
 
 def build_factory_graph():
     workflow = StateGraph(FactoryState)
     for spec in STAGE_SPECS:
         workflow.add_node(spec.stage_id, STAGE_NODES[spec.stage_id])
+    workflow.add_node("CRITIC", critic_node)
+    workflow.add_node("RESEARCH", research_node)
     workflow.add_node("emit_report", compile_report)
     workflow.set_entry_point("S0")
 
+    critic_targets = {"CRITIC": "CRITIC"}
     for spec in STAGE_SPECS:
-        path_map = {"emit_report": "emit_report"}
-        if spec.next_stage:
-            path_map[spec.next_stage] = spec.next_stage
-        workflow.add_conditional_edges(spec.stage_id, _router(spec.next_stage), path_map)
+        workflow.add_conditional_edges(spec.stage_id, _after_stage, critic_targets)
 
+    after_critic_map = {spec.stage_id: spec.stage_id for spec in STAGE_SPECS}
+    after_critic_map["RESEARCH"] = "RESEARCH"
+    workflow.add_conditional_edges("CRITIC", _after_critic, after_critic_map)
+    workflow.add_edge("RESEARCH", "emit_report")
     workflow.add_edge("emit_report", END)
     return workflow.compile()
 
@@ -49,6 +65,9 @@ def run_factory(config: FactoryConfig | None = None, evidence: dict | None = Non
             "stage_results": {},
             "evidence": evidence,
             "report": {},
+            "critic_reviews": [],
+            "playbook": [],
+            "critic_verdict": "",
         }
     )
 
@@ -114,9 +133,46 @@ def factory_mermaid() -> str:
       S9B[Recycle to S2 or kill]
     end
 
+    subgraph CRITIC["Harsh critic"]
+      C1[Attack the plan]
+      C2[Attack the execution]
+      C3[Force alternative hypotheses]
+      C4{Blocking a false PASS?}
+    end
+
+    subgraph RESEARCH["Idle research"]
+      R1[arXiv]
+      R2[HF papers]
+      R3[Semantic Scholar]
+      R4[Seed blogs / AQR / SSRN]
+      R5[(Playbook)]
+    end
+
     KILL[[KILL / recycle]]
 
-    S0 --> S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8 --> S9
+    S0 --> CRITIC
+    S1 --> CRITIC
+    S2 --> CRITIC
+    S3 --> CRITIC
+    S4 --> CRITIC
+    S5 --> CRITIC
+    S6 --> CRITIC
+    S7 --> CRITIC
+    S8 --> CRITIC
+    S9 --> CRITIC
+    CRITIC --> C4
+    C4 -->|yes: reject single-story PASS| KILL
+    C4 -->|no: dissent recorded, advance| S1
+    C4 -->|no: dissent recorded, advance| S2
+    C4 -->|no: dissent recorded, advance| S3
+    C4 -->|no: dissent recorded, advance| S4
+    C4 -->|no: dissent recorded, advance| S5
+    C4 -->|no: dissent recorded, advance| S6
+    C4 -->|no: dissent recorded, advance| S7
+    C4 -->|no: dissent recorded, advance| S8
+    C4 -->|no: dissent recorded, advance| S9
+    C4 -->|idle: not blocking| RESEARCH
+    RESEARCH --> R5
     S0 -->|live requested| KILL
     S1 -->|look-ahead| KILL
     S2 -->|LLM sizes orders| KILL

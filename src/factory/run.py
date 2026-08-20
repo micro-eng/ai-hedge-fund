@@ -34,6 +34,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--show-graph", action="store_true", help="Print the Mermaid operating graph and exit")
     parser.add_argument("--export-langgraph", type=str, default=None, help="Write LangGraph mermaid to this path")
     parser.add_argument("--json", action="store_true", help="Print the full report as JSON")
+    parser.add_argument("--offline", action="store_true", help="Skip arXiv/HF/Semantic Scholar harvest; seed playbook only")
     return parser.parse_args(argv)
 
 
@@ -55,6 +56,19 @@ def print_report(report: dict) -> None:
         print(f"{Fore.CYAN}Required to advance:{Style.RESET_ALL}")
         for action in report["next_required_actions"]:
             print(f"  -> {action}")
+    reviews = report.get("critic") or []
+    if reviews:
+        last_review = reviews[-1]
+        print(f"\n{Fore.MAGENTA}{Style.BRIGHT}HARSH CRITIC ({last_review.get('verdict', '').upper()}){Style.RESET_ALL}")
+        for line in (last_review.get("dissent") or [])[:4]:
+            print(f"  ! {line}")
+        for line in (last_review.get("forced_reasoning") or [])[:3]:
+            print(f"  alt: {line}")
+    playbook = report.get("playbook") or []
+    if playbook:
+        print(f"\n{Fore.CYAN}PLAYBOOK (critic idle → research){Style.RESET_ALL}")
+        for item in playbook[:5]:
+            print(f"  - {item.get('source', 'seed')}: {item.get('title')}")
     print(
         f"\n{Fore.WHITE}There is no money printer. A PASS on S0–S3 only means the plumbing is honest.{Style.RESET_ALL}\n"
     )
@@ -82,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         evidence_path=args.evidence,
         cost_model=CostModel(),
         gates=GateThresholds(shorts_enabled=args.shorts),
+        research_online=not args.offline,
     )
     final_state = run_factory(config)
     report = final_state.get("report") or {}

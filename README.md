@@ -63,7 +63,7 @@ poetry run python -m src.factory.run --tickers AAPL,MSFT,NVDA
 poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic
 ```
 
-The default factory run is expected to halt at S4 until you have after-cost evidence versus SPY. Live brokerage is not included.
+The default factory run is expected to halt at S4 until you have after-cost evidence versus SPY. Every stage is red-teamed by a harsh critic; when the critic is not blocking a false PASS it researches papers and blogs into a playbook. Live brokerage is not included.
 
 ## Setup
 
