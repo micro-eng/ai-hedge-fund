@@ -57,6 +57,18 @@ By using this software, you agree to use it solely for learning purposes.
 
 This demo does not print money. The staged operating graph that turns it into a research desk with kill gates lives in [docs/ALPHA_FACTORY.md](docs/ALPHA_FACTORY.md).
 
+**This graph runs on your LAN, not in a Cursor Cloud Agent.** Project memory, the paper ledger, and the Ollama fleet are local files and local hosts. Cloud VMs cannot see them. Migrate with [docs/LOCAL.md](docs/LOCAL.md):
+
+```bash
+git clone https://github.com/micro-eng/ai-hedge-fund.git
+cd ai-hedge-fund
+git checkout cursor/alpha-factory-pipeline-e1cb   # or main after merge
+./scripts/bootstrap_local.sh
+poetry run python -m src.factory.local
+```
+
+Then open that folder in **Cursor Desktop** (local agent). Do not start a Cloud / Background agent for ticks.
+
 ```bash
 poetry run python -m src.factory.system --show-graph
 poetry run python -m src.factory.system --mode research_tick --offline

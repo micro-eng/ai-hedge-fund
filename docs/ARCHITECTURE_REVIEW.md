@@ -26,7 +26,7 @@ Scope: review of this repository as a candidate "AI trading system for making mo
 
 4. **Universe is a trophy cabinet.** AAPL/MSFT/NVDA measures mega-cap beta. Deployment must run a wider, boring universe before any performance claim survives the critic.
 
-5. **Single-machine, single-process state.** Broker state and ledgers are JSON files. Fine for one operator at paper scale; a live system needs a real database, idempotent writes, and backup. Do not build that until S6 has a reason to exist.
+5. **Single-machine, single-process state.** Broker state and ledgers are JSON files **on the operator Mac**. Fine for one operator at paper scale; a live system needs a real database, idempotent writes, and backup. Cursor Cloud Agents are the wrong host: they cannot see the LAN fleet and they throw away gitignored memory when the VM dies. Run locally (`docs/LOCAL.md`). Do not build a cloud database until S6 has a reason to exist.
 
 6. **No corporate actions.** Splits and dividends will corrupt both the backtest and the paper NAV. Must be fixed before the 90-session S6 clock starts counting for real.
 

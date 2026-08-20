@@ -3,6 +3,12 @@
 This graph **cannot be one-shotted**. Critic feedback is injected back into
 evidence via `REVISE`, then the spawn writes handover notes and stops.
 
+**Run it locally.** Cursor Cloud Agents cannot see the Ollama fleet, cannot
+keep `memory/` or the paper ledger (gitignored, VM dies with the chat), and
+have no benefit for this repo. Migration: [docs/LOCAL.md](docs/LOCAL.md).
+Open the clone in Cursor Desktop (local agent). Do not start another Cloud
+Agent to "keep going."
+
 The thing you keep working on is the **unified system graph**
 (`python -m src.factory.system`). It is one LangGraph with four modes:
 `research_tick`, `heartbeat`, `paper_session`, `live_probe`. Interactive Brokers

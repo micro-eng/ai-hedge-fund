@@ -55,6 +55,10 @@ memory/STATE.json
 memory/HANDOVER.md
 memory/critic_inbox.jsonl
 memory/history/
+memory/heartbeat.json
+
+# Operator logs
+logs/
 
 # PDF files
 *.pdf

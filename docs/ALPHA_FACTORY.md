@@ -16,6 +16,8 @@ Modes: `research_tick` (S0–S9 + critic + Ralph), `heartbeat` (vendor/fleet pul
 
 A default research tick is supposed to **pass S0 and hand over**. A oneshot walk is supposed to **halt at S4 (blocked)**. Later stages stay locked until evidence exists.
 
+**Runtime is local.** See [docs/LOCAL.md](LOCAL.md). Cloud Agents do not keep `memory/` and cannot reach `OLLAMA_FLEET`.
+
 ## Unified system graph
 
 ```mermaid
