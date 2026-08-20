@@ -14,13 +14,12 @@ from src.llm.models import LLM_ORDER, OLLAMA_LLM_ORDER, get_model_info, ModelPro
 from src.utils.analysts import ANALYST_ORDER
 from src.main import run_hedge_fund
 from src.tools.api import (
-    get_company_news,
     get_price_data,
     get_prices,
-    get_financial_metrics,
-    get_insider_trades,
 )
 from src.utils.display import print_backtest_results, format_backtest_row
+from src.factory.config import CostModel
+from src.factory.engine import apply_fill, commission_for
 from typing_extensions import Callable
 from src.utils.ollama import ensure_ollama_and_model
 
@@ -39,6 +38,10 @@ class Backtester:
         model_provider: str = "OpenAI",
         selected_analysts: list[str] = [],
         initial_margin_requirement: float = 0.0,
+        fill_model: str = "same_bar_close",
+        portfolio_mode: str = "llm",
+        cost_model: CostModel | None = None,
+        shorts_enabled: bool = False,
     ):
         """
         :param agent: The trading agent (Callable).
@@ -59,6 +62,12 @@ class Backtester:
         self.model_name = model_name
         self.model_provider = model_provider
         self.selected_analysts = selected_analysts
+        self.fill_model = fill_model
+        self.portfolio_mode = portfolio_mode
+        self.cost_model = cost_model or CostModel()
+        self.shorts_enabled = shorts_enabled
+        self.pending_orders: list[dict] = []
+        self.transaction_costs = 0.0
 
         # Initialize portfolio with support for long/short positions
         self.portfolio_values = []
@@ -240,6 +249,36 @@ class Backtester:
 
         return 0
 
+    def _fill_pending_orders(self, current_opens: dict[str, float], fill_date: str) -> dict[str, int]:
+        """Fill yesterday's decisions at today's open with adverse costs. Never fill at the signal close."""
+        executed = {ticker: 0 for ticker in self.tickers}
+        for order in self.pending_orders:
+            ticker = order["ticker"]
+            action = order.get("action", "hold")
+            quantity = int(order.get("quantity") or 0)
+            if action == "hold" or quantity <= 0 or ticker not in current_opens:
+                continue
+            fill = apply_fill(
+                ticker=ticker,
+                action=action,
+                quantity=quantity,
+                decision_date=order.get("decision_date", ""),
+                fill_date=fill_date,
+                signal_price=float(order.get("signal_price") or current_opens[ticker]),
+                raw_fill_price=float(current_opens[ticker]),
+                cost_model=self.cost_model,
+            )
+            if not fill:
+                continue
+            filled_qty = self.execute_trade(ticker, fill.action, fill.quantity, fill.fill_price)
+            if filled_qty > 0:
+                commission = commission_for(filled_qty, self.cost_model)
+                self.portfolio["cash"] -= commission
+                self.transaction_costs += commission + (fill.slippage_dollars * filled_qty / fill.quantity)
+                executed[ticker] = filled_qty
+        self.pending_orders = []
+        return executed
+
     def calculate_portfolio_value(self, current_prices):
         """
         Calculate total portfolio value, including:
@@ -273,17 +312,10 @@ class Backtester:
         start_date_str = start_date_dt.strftime("%Y-%m-%d")
 
         for ticker in self.tickers:
-            # Fetch price data for the entire period, plus 1 year
+            # Prices can be warmed for the full window. Fundamentals, insider
+            # trades, and news must be fetched as-of each decision date inside
+            # the agents so cache keys cannot leak the backtest end date.
             get_prices(ticker, start_date_str, self.end_date)
-
-            # Fetch financial metrics
-            get_financial_metrics(ticker, self.end_date, limit=10)
-
-            # Fetch insider trades
-            get_insider_trades(ticker, self.end_date, start_date=self.start_date, limit=1000)
-
-            # Fetch company news
-            get_company_news(ticker, self.end_date, start_date=self.start_date, limit=1000)
 
         print("Data pre-fetch complete.")
 
@@ -315,6 +347,7 @@ class Backtester:
             # Get current prices for all tickers
             try:
                 current_prices = {}
+                current_opens = {}
                 missing_data = False
 
                 for ticker in self.tickers:
@@ -325,6 +358,7 @@ class Backtester:
                             missing_data = True
                             break
                         current_prices[ticker] = price_data.iloc[-1]["close"]
+                        current_opens[ticker] = price_data.iloc[-1]["open"]
                     except Exception as e:
                         print(f"Error fetching price for {ticker} between {previous_date_str} and {current_date_str}: {e}")
                         missing_data = True
@@ -340,8 +374,12 @@ class Backtester:
                 continue
 
             # ---------------------------------------------------------------
-            # 1) Execute the agent's trades
+            # 1) Fill pending next-open orders, then ask the agent for new ones
             # ---------------------------------------------------------------
+            executed_trades = {ticker: 0 for ticker in self.tickers}
+            if self.fill_model == "next_open":
+                executed_trades = self._fill_pending_orders(current_opens, current_date_str)
+
             output = self.agent(
                 tickers=self.tickers,
                 start_date=lookback_start,
@@ -350,18 +388,30 @@ class Backtester:
                 model_name=self.model_name,
                 model_provider=self.model_provider,
                 selected_analysts=self.selected_analysts,
+                portfolio_mode=self.portfolio_mode,
+                shorts_enabled=self.shorts_enabled,
             )
-            decisions = output["decisions"]
+            decisions = output["decisions"] or {}
             analyst_signals = output["analyst_signals"]
 
-            # Execute trades for each ticker
-            executed_trades = {}
-            for ticker in self.tickers:
-                decision = decisions.get(ticker, {"action": "hold", "quantity": 0})
-                action, quantity = decision.get("action", "hold"), decision.get("quantity", 0)
-
-                executed_quantity = self.execute_trade(ticker, action, quantity, current_prices[ticker])
-                executed_trades[ticker] = executed_quantity
+            if self.fill_model == "next_open":
+                self.pending_orders = []
+                for ticker in self.tickers:
+                    decision = decisions.get(ticker, {"action": "hold", "quantity": 0})
+                    self.pending_orders.append(
+                        {
+                            "ticker": ticker,
+                            "action": decision.get("action", "hold"),
+                            "quantity": decision.get("quantity", 0),
+                            "decision_date": current_date_str,
+                            "signal_price": current_prices[ticker],
+                        }
+                    )
+            else:
+                for ticker in self.tickers:
+                    decision = decisions.get(ticker, {"action": "hold", "quantity": 0})
+                    action, quantity = decision.get("action", "hold"), decision.get("quantity", 0)
+                    executed_trades[ticker] = self.execute_trade(ticker, action, quantity, current_prices[ticker])
 
             # ---------------------------------------------------------------
             # 2) Now that trades have executed trades, recalculate the final
@@ -590,6 +640,10 @@ class Backtester:
             win_loss_ratio = float("inf") if avg_win > 0 else 0
         print(f"Win/Loss Ratio: {Fore.GREEN}{win_loss_ratio:.2f}{Style.RESET_ALL}")
 
+        if self.fill_model == "next_open":
+            print(f"Execution: next-open fills with modeled friction. Transaction costs: ${self.transaction_costs:,.2f}")
+            print("This is a research simulation, not a live brokerage connection.")
+
         # Maximum Consecutive Wins / Losses
         returns_binary = (performance_df["Daily Return"] > 0).astype(int)
         if len(returns_binary) > 0:
@@ -652,6 +706,11 @@ if __name__ == "__main__":
         help="Use all available analysts (overrides --analysts)",
     )
     parser.add_argument("--ollama", action="store_true", help="Use Ollama for local LLM inference")
+    parser.add_argument(
+        "--realistic",
+        action="store_true",
+        help="Factory research mode: rules portfolio, next-open fills, spreads/commissions. Still not live trading.",
+    )
 
     args = parser.parse_args()
 
@@ -759,6 +818,12 @@ if __name__ == "__main__":
             model_provider = "Unknown"
             print(f"\nSelected model: {Fore.GREEN + Style.BRIGHT}{model_name}{Style.RESET_ALL}\n")
 
+    fill_model = "next_open" if args.realistic else "same_bar_close"
+    portfolio_mode = "rules" if args.realistic else "llm"
+    if args.realistic:
+        print(f"{Fore.CYAN}Realistic research mode: next-open fills, transaction costs, rules portfolio.{Style.RESET_ALL}")
+        print(f"{Fore.CYAN}This still does not place live broker orders.{Style.RESET_ALL}")
+
     # Create and run the backtester
     backtester = Backtester(
         agent=run_hedge_fund,
@@ -770,6 +835,10 @@ if __name__ == "__main__":
         model_provider=model_provider,
         selected_analysts=selected_analysts,
         initial_margin_requirement=args.margin_requirement,
+        fill_model=fill_model,
+        portfolio_mode=portfolio_mode,
+        cost_model=CostModel() if args.realistic else None,
+        shorts_enabled=False,
     )
 
     performance_metrics = backtester.run_backtest()

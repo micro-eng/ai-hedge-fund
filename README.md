@@ -42,6 +42,7 @@ This project is for **educational and research purposes only**.
 By using this software, you agree to use it solely for learning purposes.
 
 ## Table of Contents
+- [Alpha Factory](#alpha-factory)
 - [Setup](#setup)
   - [Using Poetry](#using-poetry)
   - [Using Docker](#using-docker)
@@ -51,6 +52,33 @@ By using this software, you agree to use it solely for learning purposes.
 - [Contributing](#contributing)
 - [Feature Requests](#feature-requests)
 - [License](#license)
+
+## Alpha Factory
+
+This demo does not print money. The staged operating graph that turns it into a research desk with kill gates lives in [docs/ALPHA_FACTORY.md](docs/ALPHA_FACTORY.md).
+
+**This graph runs on your LAN, not in a Cursor Cloud Agent.** Project memory, the paper ledger, and the Ollama fleet are local files and local hosts. Cloud VMs cannot see them. Migrate with [docs/LOCAL.md](docs/LOCAL.md):
+
+```bash
+git clone https://github.com/micro-eng/ai-hedge-fund.git
+cd ai-hedge-fund
+git checkout cursor/alpha-factory-pipeline-e1cb   # or main after merge
+./scripts/bootstrap_local.sh
+poetry run python -m src.factory.local
+```
+
+Then open that folder in **Cursor Desktop** (local agent). Do not start a Cloud / Background agent for ticks.
+
+```bash
+poetry run python -m src.factory.system --show-graph
+poetry run python -m src.factory.system --mode research_tick --offline
+poetry run python -m src.factory.ralph --max-spawns 12 --offline
+poetry run python -m src.factory.system --mode paper_session --neutral --offline --no-follow-research-tick
+poetry run python -m src.factory.system --mode live_probe
+poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic
+```
+
+One compiled graph, four modes (`research_tick`, `heartbeat`, `paper_session`, `live_probe`). Default research is **one tick**. The critic injects feedback back into the graph, writes `memory/HANDOVER.md` and `memory/PROJECT.md`, then stops. Spawn a fresh agent (Ralph) to continue. Paper sessions accumulate the S6 ledger. `LIVE_BROKER` is the Interactive Brokers wiring point and stays locked until S6 pass, written loss acceptance, a $1,000 cap in code, and a reviewed adapter PR. Architecture review: [docs/ARCHITECTURE_REVIEW.md](docs/ARCHITECTURE_REVIEW.md).
 
 ## Setup
 

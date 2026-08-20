@@ -1,0 +1,17 @@
+# Alpha Factory ops schedule — install on the LAN operator, NEVER in a Cursor Cloud Agent.
+# Cloud VMs cannot see Ollama, cannot keep memory/, and die with the chat.
+# The unified system graph owns sequencing. Cron only says "tick now, mode=X".
+# Heartbeat is an in-graph node: red pulse never reaches paper fills or LIVE_BROKER.
+
+# Optional pulse-only (alert / debug). Exit 1 = red.
+# 5 21 * * 1-5  cd /Users/YOU/src/ai-hedge-fund && poetry run python -m src.factory.system --mode heartbeat --tickers AAPL,MSFT,NVDA >> logs/heartbeat.log 2>&1
+
+# One invoke: heartbeat → paper session (next-open fills, rules PM, S6 ledger) → one Ralph research tick.
+15 21 * * 1-5 cd /Users/YOU/src/ai-hedge-fund && poetry run python -m src.factory.system --mode paper_session --tickers AAPL,MSFT,NVDA --local --offline --follow-research-tick >> logs/system.log 2>&1
+
+# IBKR is not on the cron. Probe by hand when you want to see the lock:
+# poetry run python -m src.factory.system --mode live_probe --offline
+
+# Fleet definition lives in the operator's environment, e.g. ~/.zshrc:
+# OLLAMA_FLEET="http://127.0.0.1:11434,http://mbp2.local:11434,http://mbp3.local:11434,http://mbp4.local:11434"
+# FUNDAMENTALS_EMBARGO_DAYS=45

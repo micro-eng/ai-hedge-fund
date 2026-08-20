@@ -1,0 +1,11 @@
+---
+description: Alpha Factory is local-first. Do not treat Cloud Agents as the runtime.
+alwaysApply: true
+---
+
+This repository's factory graph must run on the operator's LAN (Ollama fleet, `memory/`, paper ledger). Cursor Cloud Agents cannot reach those resources and must not accumulate S6 evidence.
+
+- Prefer a local Cursor Desktop agent on the checkout described in `docs/LOCAL.md`.
+- Do not add `.cursor/environment.json` to pull work back into Cloud Agents.
+- Do not store API keys, Ollama hostnames-as-secrets, or `LIVE_APPROVAL.md` in cloud chats.
+- One research tick per spawn (`python -m src.factory.system --mode research_tick --offline`).

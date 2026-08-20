@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Copy to ~/Library/LaunchAgents/com.alphafactory.paper.plist
+  Fix ProgramArguments paths (repo + poetry).
+  Times are UTC-ish via StartCalendarInterval in local timezone — set hour/minute
+  for after US cash close on the operator Mac.
+  load: launchctl load ~/Library/LaunchAgents/com.alphafactory.paper.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.alphafactory.paper</string>
+  <key>WorkingDirectory</key>
+  <string>/Users/YOU/src/ai-hedge-fund</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/YOU/.local/bin/poetry</string>
+    <string>run</string>
+    <string>python</string>
+    <string>-m</string>
+    <string>src.factory.system</string>
+    <string>--mode</string>
+    <string>paper_session</string>
+    <string>--tickers</string>
+    <string>AAPL,MSFT,NVDA</string>
+    <string>--local</string>
+    <string>--offline</string>
+    <string>--follow-research-tick</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>OLLAMA_FLEET</key>
+    <string>http://127.0.0.1:11434,http://mbp2.local:11434,http://mbp3.local:11434,http://mbp4.local:11434</string>
+    <key>FUNDAMENTALS_EMBARGO_DAYS</key>
+    <string>45</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key>
+    <integer>1</integer>
+    <key>Hour</key>
+    <integer>16</integer>
+    <key>Minute</key>
+    <integer>15</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Users/YOU/src/ai-hedge-fund/logs/system.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/YOU/src/ai-hedge-fund/logs/system.err</string>
+</dict>
+</plist>
