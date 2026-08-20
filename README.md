@@ -58,14 +58,15 @@ By using this software, you agree to use it solely for learning purposes.
 This demo does not print money. The staged operating graph that turns it into a research desk with kill gates lives in [docs/ALPHA_FACTORY.md](docs/ALPHA_FACTORY.md).
 
 ```bash
-poetry run python -m src.factory.run --show-graph
-poetry run python -m src.factory.run --tick --offline
+poetry run python -m src.factory.system --show-graph
+poetry run python -m src.factory.system --mode research_tick --offline
 poetry run python -m src.factory.ralph --max-spawns 12 --offline
-poetry run python -m src.factory.daily --tickers AAPL,MSFT,NVDA   # daily paper session (cron-able)
+poetry run python -m src.factory.system --mode paper_session --neutral --offline --no-follow-research-tick
+poetry run python -m src.factory.system --mode live_probe
 poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic
 ```
 
-Default is **one tick**. The critic injects feedback back into the graph, writes `memory/HANDOVER.md` and `memory/PROJECT.md`, then stops. Spawn a fresh agent (Ralph) to continue. The daily paper loop accumulates the S6 evidence ledger; the live broker is locked in code until those gates pass. Architecture review: [docs/ARCHITECTURE_REVIEW.md](docs/ARCHITECTURE_REVIEW.md). Live brokerage is not included.
+One compiled graph, four modes (`research_tick`, `heartbeat`, `paper_session`, `live_probe`). Default research is **one tick**. The critic injects feedback back into the graph, writes `memory/HANDOVER.md` and `memory/PROJECT.md`, then stops. Spawn a fresh agent (Ralph) to continue. Paper sessions accumulate the S6 ledger. `LIVE_BROKER` is the Interactive Brokers wiring point and stays locked until S6 pass, written loss acceptance, a $1,000 cap in code, and a reviewed adapter PR. Architecture review: [docs/ARCHITECTURE_REVIEW.md](docs/ARCHITECTURE_REVIEW.md).
 
 ## Setup
 

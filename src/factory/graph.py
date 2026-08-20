@@ -50,8 +50,11 @@ def _after_handover(state: FactoryState) -> str:
     return "emit_report"
 
 
-def build_factory_graph():
-    workflow = StateGraph(FactoryState)
+def add_research_nodes(workflow: StateGraph) -> None:
+    """Register S0–S9 + critic/revise/research/handover on any StateGraph.
+
+    Used by the research-only factory graph and the unified system graph.
+    """
     workflow.add_node("BOOT", boot_node)
     for spec in STAGE_SPECS:
         workflow.add_node(spec.stage_id, STAGE_NODES[spec.stage_id])
@@ -60,7 +63,6 @@ def build_factory_graph():
     workflow.add_node("RESEARCH", research_node)
     workflow.add_node("HANDOVER", handover_node)
     workflow.add_node("emit_report", compile_report)
-    workflow.set_entry_point("BOOT")
 
     boot_map = {spec.stage_id: spec.stage_id for spec in STAGE_SPECS}
     boot_map["emit_report"] = "emit_report"
@@ -82,6 +84,12 @@ def build_factory_graph():
     after_handover_map["emit_report"] = "emit_report"
     workflow.add_conditional_edges("HANDOVER", _after_handover, after_handover_map)
     workflow.add_edge("emit_report", END)
+
+
+def build_factory_graph():
+    workflow = StateGraph(FactoryState)
+    add_research_nodes(workflow)
+    workflow.set_entry_point("BOOT")
     return workflow.compile()
 
 

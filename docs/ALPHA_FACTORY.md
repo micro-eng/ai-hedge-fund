@@ -2,17 +2,81 @@
 
 There is no money printer in this repository. Markets pay for scarce, repeatable edge after costs. Celebrity-investor prompts do not create that edge.
 
-This document is the operating graph for turning the educational multi-agent demo into a **research desk with kill gates**. The graph is executable:
+This document is the operating graph for turning the educational multi-agent demo into a **research desk with kill gates**. The thing you keep iterating until Interactive Brokers is actually justified is **one function graph**:
 
 ```bash
-poetry run python -m src.factory.run --show-graph
-poetry run python -m src.factory.run --tickers AAPL,MSFT,NVDA
+poetry run python -m src.factory.system --show-graph
+poetry run python -m src.factory.system --mode research_tick --offline
+poetry run python -m src.factory.system --mode paper_session --neutral --offline --no-follow-research-tick
+poetry run python -m src.factory.system --mode live_probe
 poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic
 ```
 
-A default factory run is supposed to **halt at S4 (blocked)**. That means plumbing is honest and you do not yet have after-cost evidence versus SPY. Later stages stay locked until that evidence exists.
+Modes: `research_tick` (S0–S9 + critic + Ralph), `heartbeat` (vendor/fleet pulse), `paper_session` (S6 ledger), `live_probe` (read-only IBKR node that raises). Cron only chooses a mode. `LIVE_BROKER` is the wiring point; it does not send orders.
 
-## Master graph
+A default research tick is supposed to **pass S0 and hand over**. A oneshot walk is supposed to **halt at S4 (blocked)**. Later stages stay locked until evidence exists.
+
+## Unified system graph
+
+```mermaid
+flowchart TD
+    ENTRY{mode?} -->|research_tick| BOOT
+    ENTRY -->|heartbeat| HEARTBEAT
+    ENTRY -->|paper_session| HEARTBEAT
+    ENTRY -->|live_probe| HEARTBEAT
+
+    subgraph RESEARCH["Research desk — one Ralph tick"]
+      BOOT[BOOT / checkpoint]
+      S0[S0 Charter]
+      S1[S1 Point-in-time data]
+      S2[S2 Signal hygiene]
+      S3[S3 Portfolio construction]
+      S4[S4 Realistic simulation]
+      S5[S5 Walk-forward]
+      S6[S6 Paper trading]
+      S7[S7 Live micro]
+      S8[S8 Scale]
+      S9[S9 Monitor]
+      CRITIC[Harsh critic]
+      REVISE[Inject alternatives]
+      RESEARCH_NODE[Idle research playbook]
+      HANDOVER[HANDOVER + project memory]
+      BOOT --> S0
+      S0 & S1 & S2 & S3 & S4 & S5 & S6 & S7 & S8 & S9 --> CRITIC
+      CRITIC --> REVISE
+      REVISE -->|retry once| S0
+      REVISE -->|continue| RESEARCH_NODE --> HANDOVER
+    end
+
+    subgraph PAPER["Paper session"]
+      PAPER_FILL_OPEN[Fill pending at next open]
+      SIGNALS[Persona features]
+      RULES_PM[Rules PM]
+      QUEUE_ORDERS[Queue for T+1]
+      MARK_NAV[Mark NAV]
+      PAPER_LEDGER[Append S6 ledger]
+    end
+
+    HEARTBEAT[Vendor + fleet heartbeat]
+    LIVE_BROKER[IBKR wiring point — locked]
+    RALPH_TICK[Optional research tick]
+    EMIT_REPORT[emit_report]
+
+    HEARTBEAT -->|red| EMIT_REPORT
+    HEARTBEAT -->|green + heartbeat| EMIT_REPORT
+    HEARTBEAT -->|green + paper_session| PAPER_FILL_OPEN
+    HEARTBEAT -->|green + live_probe| LIVE_BROKER
+    PAPER_FILL_OPEN --> SIGNALS --> RULES_PM --> QUEUE_ORDERS --> MARK_NAV --> PAPER_LEDGER --> RALPH_TICK
+    LIVE_BROKER --> EMIT_REPORT
+    RALPH_TICK -->|follow_research_tick| BOOT
+    RALPH_TICK -->|ops only| EMIT_REPORT
+    HANDOVER -->|tick budget spent / kill| EMIT_REPORT
+    EMIT_REPORT --> END_((END))
+```
+
+Code: `src/factory/system.py` (`build_system_graph`). The research-only subgraph remains in `src/factory/graph.py` for tests and `src.factory.run`.
+
+## Master research graph (S0–S9 detail)
 
 ```mermaid
 flowchart TD
@@ -127,7 +191,7 @@ flowchart TD
     S9 -->|unexplained drift| KILL
 ```
 
-The factory graph in code is `src/factory/graph.py`. Each pipeline node writes `pass`, `fail`, `blocked`, or `kill`. After every stage, **CRITIC** red-teams the work. A pretty S4 PASS with no competing tests is rejected. When the critic is not blocking, **RESEARCH** harvests arXiv, Hugging Face papers, Semantic Scholar, and a seed library of practitioner notes into the playbook.
+Each pipeline node writes `pass`, `fail`, `blocked`, or `kill`. After every stage, **CRITIC** red-teams the work. A pretty S4 PASS with no competing tests is rejected. When the critic is not blocking, **RESEARCH** harvests arXiv, Hugging Face papers, Semantic Scholar, and a seed library of practitioner notes into the playbook.
 
 Fail/block/kill still stop promotion. They never skip forward.
 
@@ -318,7 +382,7 @@ Supply evidence as JSON:
 ```
 
 ```bash
-poetry run python -m src.factory.run --evidence path/to/report.json
+poetry run python -m src.factory.system --mode research_tick --evidence path/to/report.json
 ```
 
 **Kill.** A pretty demo curve on three mega-caps with zero costs. That is the old backtester. It is not evidence.
@@ -425,7 +489,7 @@ Breach with no human response kills the book. Explained decay recycles to S2.
 | S3 | Rules PM + 20% cap | Turnover penalty, sector caps |
 | S4 | Cost model, next-open fills, gate math, **critic rejects single-story PASSes** | Full realistic backtest report writer vs SPY |
 | S6 | **Deployable daily paper loop** (`daily.py`, `PaperBroker`, ledger) | Second data vendor, corp actions, DB-backed state |
-| S7 | `LiveBroker` locked in code with requirements | Reviewed adapter PR after S6 pass |
+| S7 | `LIVE_BROKER` node + `IbkrProbe` (no orders); `LiveBroker` locked with 4-condition gate | Reviewed `ibkr_live.py` adapter PR after S6 pass |
 | S5, S8–S9 | Nodes that **block** until evidence exists | Fold runner, capacity model, monitors |
 | CRITIC | Deterministic red-team + forced alternatives | Optional LLM prose on top of the same attacks |
 | REVISE | Injects critic tests back into evidence; one in-graph retry | Human-authored responses to each test |
@@ -437,15 +501,17 @@ That split is the product. A graph that “plans and executes a money printer”
 ## Runbook
 
 1. Read the charter and `AGENTS.md`. If you need guaranteed profit, stop.
-2. `poetry run python -m src.factory.run --tick --offline` — one stage + critic + REVISE + research + handover. Expect Ralph `continue`.
+2. `poetry run python -m src.factory.system --mode research_tick --offline` — one stage + critic + REVISE + research + handover. Expect Ralph `continue`.
 3. Read `memory/HANDOVER.md`. Spawn a **fresh** agent or run `poetry run python -m src.factory.ralph --max-spawns 12 --offline`.
 4. Do not use `--oneshot` except in tests. A one-shot walk skips the point of critic feedback loops.
 5. `poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic` — research sim, still not live.
 6. Evidence JSON must include `alternatives` and deflated Sharpe before S4 can honestly pass. The critic will inject tests if you omit them, then retry once, then hand over.
-7. Only after S5 and S6 pass across many Ralph spawns should anyone even discuss a $1,000 live micro account.
+7. Paper evidence: `poetry run python -m src.factory.system --mode paper_session --neutral --offline --no-follow-research-tick`.
+8. IBKR probe (always locked today): `poetry run python -m src.factory.system --mode live_probe`.
+9. Only after S5 and S6 pass across many Ralph spawns should anyone even discuss a $1,000 live micro account.
 
 ## Tests
 
 ```bash
-poetry run pytest tests/test_factory_engine.py tests/test_factory_graph.py tests/test_rules_portfolio.py tests/test_backtester_fills.py tests/test_critic.py tests/test_revise.py
+poetry run pytest tests -q
 ```

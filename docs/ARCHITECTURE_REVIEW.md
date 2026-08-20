@@ -37,35 +37,29 @@ The honest deployable system is a **paper evidence machine** with a locked live 
 ```mermaid
 flowchart LR
     subgraph SCHED["Scheduler (cron/systemd, post-close)"]
-      T[daily.py --date today]
+      T["system.py --mode paper_session"]
     end
-    subgraph DATA["Data layer"]
-      V[financialdatasets.ai]
-      C[(price cache)]
-      HB[freshness check]
+    subgraph GRAPH["One function graph"]
+      ENTRY[ENTRY]
+      HB[HEARTBEAT]
+      P[PAPER_FILL_OPEN → RULES_PM → PAPER_LEDGER]
+      R[RALPH_TICK → BOOT → S0..S9]
+      L[LIVE_BROKER]
     end
-    subgraph SIGNAL["Signal layer"]
-      A[3 cheap analysts default]
-      AG[aggregate_signals → score]
-    end
-    subgraph PM["Rules PM"]
-      R[rules_portfolio_decide]
-      K[caps: 20% name, cash, long-only]
-    end
-    subgraph EXEC["Execution"]
-      Q[queue for T+1 open]
-      PB[(PaperBroker state)]
-      L[(S6 ledger jsonl)]
-    end
-    subgraph GATE["Factory gates"]
-      S6{90+ sessions?}
-      S7[LiveBroker: raises until approved]
+    subgraph GATE["Live door"]
+      S6{S6 pass + 90 sessions beat SPY?}
+      A[LIVE_APPROVAL.md]
+      C["$1000 cap in code"]
+      PR[reviewed ibkr_live.py PR]
     end
 
-    T --> HB --> V --> C --> A --> AG --> R --> K --> Q --> PB --> L --> S6
-    S6 -->|pass + human loss acceptance + reviewed adapter PR| S7
-    S6 -->|fail/divergence| RECYCLE[back to S2 features]
+    T --> ENTRY --> HB --> P --> R
+    HB -->|live_probe + green| L
+    L -->|raises until| S6
+    S6 --> A --> C --> PR
 ```
+
+Fable's constraints baked into this graph: one compiled StateGraph; mode is routed not forked; kill edges are edges; LLMs never touch order flow; `live_probe` uses `IbkrProbe` which has no `place_order`; S6 evidence only accrues through `PAPER_LEDGER`; `LIVE_BROKER` is the sole `LiveBroker` constructor.
 
 ### Deployment runbook
 
@@ -73,16 +67,20 @@ flowchart LR
 # install the schedule (edit paths/hosts first)
 cat ops/crontab.example
 
-# manual sequence for one day
-poetry run python -m src.factory.heartbeat --tickers AAPL,MSFT,NVDA
-poetry run python -m src.factory.daily --tickers AAPL,MSFT,NVDA --local --require-heartbeat
-poetry run python -m src.factory.run --tick --offline
+# one invoke: heartbeat + paper + one Ralph tick
+poetry run python -m src.factory.system --mode paper_session --tickers AAPL,MSFT,NVDA --local --offline --follow-research-tick
+
+# pulse only
+poetry run python -m src.factory.system --mode heartbeat --tickers AAPL,MSFT,NVDA
+
+# IBKR probe (read-only; always locked today)
+poetry run python -m src.factory.system --mode live_probe
 
 # local fleet definition (however many machines run Ollama on your LAN)
 export OLLAMA_FLEET="http://mbp1.local:11434,http://mbp2.local:11434,http://mbp3.local:11434,http://mbp4.local:11434"
 
 # ops rehearsal without any LLM
-poetry run python -m src.factory.daily --neutral
+poetry run python -m src.factory.system --mode paper_session --neutral --offline --no-follow-research-tick
 ```
 
 Properties that make this deployable rather than a demo:

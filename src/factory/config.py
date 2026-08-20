@@ -166,11 +166,15 @@ class FactoryConfig(BaseModel):
     evidence_path: str | None = None
     paper_ledger_path: str = "data/factory/paper_ledger.jsonl"
     playbook_path: str = "data/factory/playbook.jsonl"
+    broker_state_path: str = "data/factory/paper_broker.json"
+    heartbeat_path: str = "memory/heartbeat.json"
     research_online: bool = False
     memory_dir: str = "memory"
     persist_memory: bool = False
     max_cycles_per_tick: int = 1
     max_stage_retries: int = 1
+    require_heartbeat: bool = True
+    follow_research_tick: bool = False
 
 
 DEFAULT_CONFIG = FactoryConfig()

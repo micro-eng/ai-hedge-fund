@@ -447,6 +447,19 @@ def compile_report(state: FactoryState) -> FactoryState:
         ordered.append(results["RESEARCH"])
     if "HANDOVER" in results:
         ordered.append(results["HANDOVER"])
+    for ops_id in (
+        "HEARTBEAT",
+        "PAPER_FILL_OPEN",
+        "SIGNALS",
+        "RULES_PM",
+        "QUEUE_ORDERS",
+        "MARK_NAV",
+        "PAPER_LEDGER",
+        "RALPH_TICK",
+        "LIVE_BROKER",
+    ):
+        if ops_id in results:
+            ordered.append(results[ops_id])
     reviews = state.get("critic_reviews") or []
     playbook = state.get("playbook") or []
     ralph_status = state.get("ralph_status") or ""
@@ -467,7 +480,24 @@ def compile_report(state: FactoryState) -> FactoryState:
         "next_required_actions": last_pipeline.get("required_actions") or [],
         "critic": reviews,
         "playbook": playbook,
+        "mode": state.get("mode") or "research_tick",
+        "heartbeat": state.get("heartbeat") or {},
+        "trade_allowed": state.get("trade_allowed"),
+        "session_result": state.get("session_result") or {},
+        "live_gate": state.get("live_gate") or {},
+        "probe_result": state.get("probe_result") or {},
     }
+    if not report["live_gate"]:
+        from src.factory.live_gate import evaluate_live_gate
+
+        config = state.get("config")
+        if config is not None:
+            report["live_gate"] = evaluate_live_gate(
+                memory_dir=config.memory_dir,
+                gates=config.gates,
+                stage_results=results,
+                paper_ledger_path=config.paper_ledger_path,
+            )
     return {"report": report}
 
 

@@ -40,6 +40,24 @@ class FactoryState(TypedDict, total=False):
     cycles_this_tick: int
     ralph_status: str
     spawn: int
+    # Unified system graph (Fable): one graph, mode-routed, IBKR stays a locked node.
+    mode: str
+    session_date: str
+    session_result: dict[str, Any]
+    session_work: dict[str, Any]
+    heartbeat: dict[str, Any]
+    trade_allowed: bool
+    paper_sessions: int
+    paper_nav: float
+    benchmark_nav: float
+    live_gate: dict[str, Any]
+    probe_result: dict[str, Any]
+    tick_budget: int
+    follow_research_tick: bool
+    price_fn: Any
+    signal_fn: Any
+    fleet_probe: Any
+    fleet_hosts: list
 
 
 def result(

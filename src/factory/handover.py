@@ -57,7 +57,7 @@ def handover_node(state: FactoryState) -> FactoryState:
         "Handover and project memory",
         GateStatus.PASS if ralph_status != "kill" else GateStatus.KILL,
         findings,
-        [f"Next agent: python -m src.factory.run --tick --memory-dir {config.memory_dir}"],
+        [f"Next agent: python -m src.factory.system --mode research_tick --memory-dir {config.memory_dir}"],
         {
             "ralph_status": persisted_status,
             "next_stage": next_stage,

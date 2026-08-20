@@ -28,8 +28,9 @@ def spawn_tick(args: argparse.Namespace, spawn_index: int) -> int:
     command = [
         args.python,
         "-m",
-        "src.factory.run",
-        "--tick",
+        "src.factory.system",
+        "--mode",
+        "research_tick",
         "--memory-dir",
         args.memory_dir,
         "--tickers",

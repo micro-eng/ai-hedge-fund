@@ -126,7 +126,7 @@ Next stage for a fresh agent: `{next_stage or "DONE"}`
     paths["project"].write_text(project, encoding="utf-8")
 
     spawn_next = spawn + 1
-    command = "python -m src.factory.run --tick --offline"
+    command = "python -m src.factory.system --mode research_tick --offline"
     if ralph_status == "kill":
         next_block = "Do not spawn another agent. The charter killed the run."
     elif ralph_status == "done":
