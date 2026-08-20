@@ -48,6 +48,7 @@ Thumbs.db
 
 # Factory paper ledgers
 data/factory/*.jsonl
+data/factory/paper_broker.json
 
 # Ralph living memory (templates in memory/PROJECT.md are committed)
 memory/STATE.json

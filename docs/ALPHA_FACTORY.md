@@ -366,6 +366,8 @@ Ledger: one JSON line per session in `data/factory/paper_ledger.jsonl`:
 
 **Gate.** `>= 90` sessions, same universe, same cost model, next-open fills.
 
+**Deployable loop.** `python -m src.factory.daily` runs one session end-to-end: fill yesterday's queue at today's open through the persistent `PaperBroker`, compute signals, queue tomorrow's orders, mark NAV, append the ledger line above. Idempotent per date; cron it after the close. See `docs/ARCHITECTURE_REVIEW.md`.
+
 **Kill.** Paper NAV diverges from the last walk-forward fold in a way that says the sim was a toy (fill quality, borrow, halted names).
 
 No broker is attached. Paper is a ledger, not a hope.
@@ -384,7 +386,7 @@ No broker is attached. Paper is a ledger, not a hope.
 | Attendance | Human must confirm every ticket |
 | Broker | Not in this repo |
 
-`--live-trading` is killed at S0. `--accept-loss` still leaves S7 **blocked** because there is no broker adapter. That is intentional. Adding a broker before S6 pass is how people donate money to market makers.
+`--live-trading` is killed at S0. `--accept-loss` still leaves S7 **blocked**. `src/factory/broker.py` now contains the door itself: `LiveBroker` raises `LiveBrokerLocked` with the full requirements list (S6 pass, written loss acceptance in `memory/LIVE_APPROVAL.md`, notional cap in code, reviewed adapter PR). Adding a broker before S6 pass is how people donate money to market makers.
 
 **Kill.** Unattended live orders, loss-cap breach, or “I’ll size up because the paper looked good this week.”
 
@@ -422,7 +424,9 @@ Breach with no human response kills the book. Explained decay recycles to S2.
 | S2 | Deterministic aggregator | Residual factors, unique data |
 | S3 | Rules PM + 20% cap | Turnover penalty, sector caps |
 | S4 | Cost model, next-open fills, gate math, **critic rejects single-story PASSes** | Full realistic backtest report writer vs SPY |
-| S5–S9 | Nodes that **block** until evidence exists | Fold runner, paper loop, broker, monitors |
+| S6 | **Deployable daily paper loop** (`daily.py`, `PaperBroker`, ledger) | Second data vendor, corp actions, DB-backed state |
+| S7 | `LiveBroker` locked in code with requirements | Reviewed adapter PR after S6 pass |
+| S5, S8–S9 | Nodes that **block** until evidence exists | Fold runner, capacity model, monitors |
 | CRITIC | Deterministic red-team + forced alternatives | Optional LLM prose on top of the same attacks |
 | REVISE | Injects critic tests back into evidence; one in-graph retry | Human-authored responses to each test |
 | HANDOVER / Ralph | One tick per spawn, PROJECT.md + HANDOVER.md | Cursor/cloud agent orchestrator |
