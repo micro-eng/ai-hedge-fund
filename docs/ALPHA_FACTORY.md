@@ -431,13 +431,13 @@ That split is the product. A graph that “plans and executes a money printer”
 1. Read the charter. If you need guaranteed profit, stop.
 2. `poetry run python -m src.factory.run` — expect S4 blocked, plus a critic attack and a playbook dump.
 3. `poetry run python -m src.factory.run --offline` — same gates, seed library only.
-3. `poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic` — research sim, still not live.
-4. Export a report JSON with equity, daily returns, and SPY returns.
-5. Re-run the factory with `--evidence`. If S4 fails, recycle features. Do not loosen gates.
-6. Only after S5 and S6 pass should anyone even discuss a $1,000 live micro account.
+4. `poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic` — research sim, still not live.
+5. Export a report JSON with equity, daily returns, and SPY returns, plus `alternatives` and deflated Sharpe. A pretty curve without competing tests is critic-rejected.
+6. Re-run the factory with `--evidence`. If S4 fails or the critic rejects, recycle features. Do not loosen gates.
+7. Only after S5 and S6 pass should anyone even discuss a $1,000 live micro account.
 
 ## Tests
 
 ```bash
-poetry run pytest tests/test_factory_engine.py tests/test_factory_graph.py tests/test_rules_portfolio.py tests/test_backtester_fills.py
+poetry run pytest tests/test_factory_engine.py tests/test_factory_graph.py tests/test_rules_portfolio.py tests/test_backtester_fills.py tests/test_critic.py
 ```
