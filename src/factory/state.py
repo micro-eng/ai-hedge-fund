@@ -33,6 +33,13 @@ class FactoryState(TypedDict, total=False):
     critic_reviews: Annotated[list, merge_lists]
     playbook: list
     critic_verdict: str
+    open_feedback: list
+    stage_retries: dict
+    pending_next: str
+    retry_stage: bool
+    cycles_this_tick: int
+    ralph_status: str
+    spawn: int
 
 
 def result(

@@ -49,6 +49,12 @@ Thumbs.db
 # Factory paper ledgers
 data/factory/*.jsonl
 
+# Ralph living memory (templates in memory/PROJECT.md are committed)
+memory/STATE.json
+memory/HANDOVER.md
+memory/critic_inbox.jsonl
+memory/history/
+
 # PDF files
 *.pdf
 

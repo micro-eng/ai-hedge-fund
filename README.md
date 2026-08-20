@@ -59,11 +59,12 @@ This demo does not print money. The staged operating graph that turns it into a 
 
 ```bash
 poetry run python -m src.factory.run --show-graph
-poetry run python -m src.factory.run --tickers AAPL,MSFT,NVDA
+poetry run python -m src.factory.run --tick --offline
+poetry run python -m src.factory.ralph --max-spawns 12 --offline
 poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic
 ```
 
-The default factory run is expected to halt at S4 until you have after-cost evidence versus SPY. Every stage is red-teamed by a harsh critic; when the critic is not blocking a false PASS it researches papers and blogs into a playbook. Live brokerage is not included.
+Default is **one tick**. The critic injects feedback back into the graph, writes `memory/HANDOVER.md` and `memory/PROJECT.md`, then stops. Spawn a fresh agent (Ralph) to continue. `--oneshot` is an escape hatch, not the supported path. Live brokerage is not included.
 
 ## Setup
 

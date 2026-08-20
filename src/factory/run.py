@@ -10,6 +10,7 @@ from colorama import Fore, Style, init
 
 from src.factory.config import CostModel, FactoryConfig, GateThresholds
 from src.factory.graph import build_factory_graph, factory_mermaid, run_factory
+from src.factory.ralph import main as ralph_main
 
 init(autoreset=True)
 
@@ -35,6 +36,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--export-langgraph", type=str, default=None, help="Write LangGraph mermaid to this path")
     parser.add_argument("--json", action="store_true", help="Print the full report as JSON")
     parser.add_argument("--offline", action="store_true", help="Skip arXiv/HF/Semantic Scholar harvest; seed playbook only")
+    parser.add_argument("--tick", action="store_true", help="One stage cycle then handover (default). Fresh agents continue.")
+    parser.add_argument("--oneshot", action="store_true", help="Escape hatch: walk many cycles in this process. Discouraged.")
+    parser.add_argument("--ralph", action="store_true", help="Spawn fresh --tick processes until done/kill/max-spawns")
+    parser.add_argument("--memory-dir", type=str, default="memory")
+    parser.add_argument("--max-spawns", type=int, default=12)
     return parser.parse_args(argv)
 
 
@@ -52,6 +58,12 @@ def print_report(report: dict) -> None:
         if stage.get("required_actions"):
             print(f"  next: {stage['required_actions'][0]}")
         print()
+    if report.get("ralph_status"):
+        print(f"{Fore.CYAN}Ralph:{Style.RESET_ALL} {report.get('ralph_status')} → next `{report.get('next_stage') or 'DONE'}` (spawn {report.get('spawn')})")
+    if report.get("open_feedback"):
+        print(f"{Fore.MAGENTA}Critic feedback sent back:{Style.RESET_ALL}")
+        for item in report["open_feedback"][:4]:
+            print(f"  <- {item}")
     if report.get("next_required_actions"):
         print(f"{Fore.CYAN}Required to advance:{Style.RESET_ALL}")
         for action in report["next_required_actions"]:
@@ -87,6 +99,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Wrote LangGraph mermaid to {args.export_langgraph}")
         return 0
 
+    if args.ralph:
+        ralph_argv = ["--max-spawns", str(args.max_spawns), "--memory-dir", args.memory_dir, "--tickers", args.tickers]
+        if args.offline:
+            ralph_argv.append("--offline")
+        return ralph_main(ralph_argv)
+
+    if args.oneshot:
+        print(f"{Fore.YELLOW}--oneshot is an escape hatch. Ralph ticks are the supported path.{Style.RESET_ALL}")
+
     config = FactoryConfig(
         tickers=[item.strip().upper() for item in args.tickers.split(",") if item.strip()],
         benchmark=args.benchmark.upper(),
@@ -97,6 +118,9 @@ def main(argv: list[str] | None = None) -> int:
         cost_model=CostModel(),
         gates=GateThresholds(shorts_enabled=args.shorts),
         research_online=not args.offline,
+        memory_dir=args.memory_dir,
+        persist_memory=True,
+        max_cycles_per_tick=20 if args.oneshot else 1,
     )
     final_state = run_factory(config)
     report = final_state.get("report") or {}
@@ -104,6 +128,13 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, indent=2, default=str))
     else:
         print_report(report)
+    ralph_status = report.get("ralph_status")
+    if ralph_status == "kill":
+        return 1
+    if ralph_status in {"continue", "continue_now"}:
+        return 2
+    if ralph_status == "done":
+        return 0
     status = report.get("final_status")
     if status == "pass":
         return 0

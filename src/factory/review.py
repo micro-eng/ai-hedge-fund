@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.factory.config import STAGE_SPECS, FactoryConfig, GateStatus
 from src.factory.critic import critique_stage
+from src.factory.memory import append_inbox
 from src.factory.playbook import harvest_playbook, persist_playbook
 from src.factory.state import FactoryState, result
 
@@ -15,7 +16,11 @@ def _config(state: FactoryState) -> FactoryConfig:
 
 
 def critic_node(state: FactoryState) -> FactoryState:
-    """Red-team the stage that just ran. Rejects single-story S4+ passes."""
+    """Red-team the stage that just ran and emit feedback for REVISE.
+
+    A reject does not kill the run. Feedback is sent back into the graph so a
+    revise/retry can happen, then a fresh Ralph spawn continues.
+    """
     stage_id = state.get("current_stage") or "S0"
     stage_result = (state.get("stage_results") or {}).get(stage_id) or {}
     review = critique_stage(
@@ -24,54 +29,47 @@ def critic_node(state: FactoryState) -> FactoryState:
         config=_config(state),
         evidence=state.get("evidence") or {},
     )
-    halted = bool(state.get("halted"))
+    killed = stage_result.get("status") == GateStatus.KILL.value
     halt_reason = state.get("halt_reason") or ""
+    patched_stage = None
     if review["verdict"] == "reject" and stage_result.get("status") == GateStatus.PASS.value:
-        halted = True
-        halt_reason = f"CRITIC reject {stage_id}: {'; '.join(review['reasons'][:2])}"
-        patched = dict(stage_result)
-        patched["status"] = GateStatus.FAIL.value
-        patched["findings"] = list(stage_result.get("findings") or []) + review["reasons"]
-        patched["required_actions"] = [
-            "Answer the critic's alternative tests in evidence.alternatives and evidence.research.",
+        patched_stage = dict(stage_result)
+        patched_stage["status"] = GateStatus.FAIL.value
+        patched_stage["findings"] = list(stage_result.get("findings") or []) + review["reasons"]
+        patched_stage["required_actions"] = [
+            "Critic feedback was injected by REVISE. Do not treat the original PASS as final.",
             *[item["test"] for item in review["alternatives"][:3]],
         ]
-        critic_result = result(
-            "CRITIC",
-            "Harsh critic",
-            GateStatus.FAIL,
-            review["dissent"][:6],
-            review["forced_reasoning"][:4],
-            {"verdict": "reject", "reviewed": stage_id},
-        )
-        return {
-            "halted": True,
-            "halt_reason": halt_reason,
-            "critic_verdict": "reject",
-            "critic_reviews": [review],
-            "stage_results": {stage_id: patched, "CRITIC": critic_result},
-            "current_stage": stage_id,
-        }
+        halt_reason = f"CRITIC reject {stage_id}: {'; '.join(review['reasons'][:2])}"
 
     critic_result = result(
         "CRITIC",
         "Harsh critic",
-        GateStatus.PASS if review["verdict"] == "accept" else GateStatus.FAIL,
+        GateStatus.FAIL if review["verdict"] == "reject" else GateStatus.PASS,
         review["dissent"][:6],
         review["forced_reasoning"][:4],
         {
             "verdict": review["verdict"],
             "supplied_alternatives": review["supplied_alternatives"],
             "reviewed": stage_id,
-            "idle_next": "research" if halted else "next_stage",
+            "route": "REVISE",
         },
     )
+    stage_results = {"CRITIC": critic_result}
+    if patched_stage is not None:
+        stage_results[stage_id] = patched_stage
+    config = _config(state)
+    if config.persist_memory:
+        try:
+            append_inbox(config.memory_dir, review)
+        except OSError:
+            pass
     return {
-        "halted": halted,
+        "halted": killed,
         "halt_reason": halt_reason,
         "critic_verdict": review["verdict"],
         "critic_reviews": [review],
-        "stage_results": {"CRITIC": critic_result},
+        "stage_results": stage_results,
         "current_stage": stage_id,
     }
 

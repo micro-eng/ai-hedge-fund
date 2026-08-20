@@ -70,7 +70,11 @@ FACTORY_CHARTER = {
     ],
     "benchmark": "SPY",
     "decision_authority": "Rules engine proposes; critic red-teams; human approves live tickets",
-    "critic": "A harsh red-team node reviews every stage. When it is not blocking, it researches papers and blogs to widen the playbook.",
+    "critic": (
+        "A harsh red-team node reviews every stage, injects feedback back through REVISE, "
+        "and when idle researches papers. One spawn is one tick; Ralph loops plus handover "
+        "and project memory walk the rest of the graph with fresh agents."
+    ),
 }
 
 
@@ -163,6 +167,10 @@ class FactoryConfig(BaseModel):
     paper_ledger_path: str = "data/factory/paper_ledger.jsonl"
     playbook_path: str = "data/factory/playbook.jsonl"
     research_online: bool = False
+    memory_dir: str = "memory"
+    persist_memory: bool = False
+    max_cycles_per_tick: int = 1
+    max_stage_retries: int = 1
 
 
 DEFAULT_CONFIG = FactoryConfig()

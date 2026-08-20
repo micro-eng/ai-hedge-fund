@@ -163,7 +163,9 @@ Demo mode (`src/backtester.py` without `--realistic`) still fills at the decisio
 
 The critic is a first-class graph node, not a comment in the README.
 
-**When a stage just ran**, the critic attacks planning and execution in writing, then forces at least three alternative hypotheses with tests. Plumbing PASSes (S0–S3) are allowed through with dissent. S4+ PASSes without competing explanations, a trial count / deflated Sharpe, cost stress, and (for a tiny mega-cap book) SPY residualization are **rejected**. You do not get to keep a single story.
+**When a stage just ran**, the critic attacks planning and execution in writing, then forces at least three alternative hypotheses with tests. That packet is sent **back into the graph** through `REVISE`: alternatives are merged into `evidence`, the stage may retry once, then the spawn writes handover notes and **stops**. The rest of the graph is walked by fresh Ralph spawns, not by this chat.
+
+Plumbing PASSes (S0–S3) are allowed through with dissent. S4+ PASSes without competing explanations, a trial count / deflated Sharpe, cost stress, and (for a tiny mega-cap book) SPY residualization are **rejected**, injected, retried once, then handed over. You do not get to keep a single story, and you do not get to one-shot S0–S9.
 
 **When the critic is not blocking** — the stage already failed/blocked honestly, or dissent was recorded and the run may advance — it switches to research mode and widens the playbook from:
 
@@ -422,22 +424,24 @@ Breach with no human response kills the book. Explained decay recycles to S2.
 | S4 | Cost model, next-open fills, gate math, **critic rejects single-story PASSes** | Full realistic backtest report writer vs SPY |
 | S5–S9 | Nodes that **block** until evidence exists | Fold runner, paper loop, broker, monitors |
 | CRITIC | Deterministic red-team + forced alternatives | Optional LLM prose on top of the same attacks |
+| REVISE | Injects critic tests back into evidence; one in-graph retry | Human-authored responses to each test |
+| HANDOVER / Ralph | One tick per spawn, PROJECT.md + HANDOVER.md | Cursor/cloud agent orchestrator |
 | RESEARCH | Seed library + arXiv/HF/S2 harvest | Firecrawl blog crawl, SSRN bulk |
 
 That split is the product. A graph that “plans and executes a money printer” would be a lie. This graph plans honestly and executes only the stages that can be proven.
 
 ## Runbook
 
-1. Read the charter. If you need guaranteed profit, stop.
-2. `poetry run python -m src.factory.run` — expect S4 blocked, plus a critic attack and a playbook dump.
-3. `poetry run python -m src.factory.run --offline` — same gates, seed library only.
-4. `poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic` — research sim, still not live.
-5. Export a report JSON with equity, daily returns, and SPY returns, plus `alternatives` and deflated Sharpe. A pretty curve without competing tests is critic-rejected.
-6. Re-run the factory with `--evidence`. If S4 fails or the critic rejects, recycle features. Do not loosen gates.
-7. Only after S5 and S6 pass should anyone even discuss a $1,000 live micro account.
+1. Read the charter and `AGENTS.md`. If you need guaranteed profit, stop.
+2. `poetry run python -m src.factory.run --tick --offline` — one stage + critic + REVISE + research + handover. Expect Ralph `continue`.
+3. Read `memory/HANDOVER.md`. Spawn a **fresh** agent or run `poetry run python -m src.factory.ralph --max-spawns 12 --offline`.
+4. Do not use `--oneshot` except in tests. A one-shot walk skips the point of critic feedback loops.
+5. `poetry run python src/backtester.py --ticker AAPL,MSFT,NVDA --realistic` — research sim, still not live.
+6. Evidence JSON must include `alternatives` and deflated Sharpe before S4 can honestly pass. The critic will inject tests if you omit them, then retry once, then hand over.
+7. Only after S5 and S6 pass across many Ralph spawns should anyone even discuss a $1,000 live micro account.
 
 ## Tests
 
 ```bash
-poetry run pytest tests/test_factory_engine.py tests/test_factory_graph.py tests/test_rules_portfolio.py tests/test_backtester_fills.py tests/test_critic.py
+poetry run pytest tests/test_factory_engine.py tests/test_factory_graph.py tests/test_rules_portfolio.py tests/test_backtester_fills.py tests/test_critic.py tests/test_revise.py
 ```

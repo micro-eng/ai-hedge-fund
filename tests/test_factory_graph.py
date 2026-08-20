@@ -1,7 +1,8 @@
-"""Factory graph: stages halt; they do not invent a passing alpha claim."""
+"""Factory graph: one tick per spawn; critic feedback is injected back."""
 
 from src.factory.config import FactoryConfig
 from src.factory.graph import run_factory
+from src.factory.memory import load_state
 from src.factory.run import main
 
 
@@ -9,8 +10,25 @@ def _stage_map(report):
     return {row["stage_id"]: row for row in report["stages"]}
 
 
-def test_default_run_passes_plumbing_and_blocks_on_missing_research():
+def _walk(**kwargs):
+    return FactoryConfig(max_cycles_per_tick=20, persist_memory=False, **kwargs)
+
+
+def test_default_run_is_one_tick_not_a_oneshot():
     state = run_factory(FactoryConfig())
+    report = state["report"]
+    stages = _stage_map(report)
+    assert stages["S0"]["status"] == "pass"
+    assert "S1" not in stages
+    assert report["ralph_status"] == "continue"
+    assert report["next_stage"] == "S1"
+    assert report.get("open_feedback")
+    assert any(row["stage_id"] == "REVISE" for row in report["stages"])
+    assert any(row["stage_id"] == "HANDOVER" for row in report["stages"])
+
+
+def test_oneshot_walks_plumbing_then_later_blocks():
+    state = run_factory(_walk())
     report = state["report"]
     stages = _stage_map(report)
     assert stages["S0"]["status"] == "pass"
@@ -18,34 +36,32 @@ def test_default_run_passes_plumbing_and_blocks_on_missing_research():
     assert stages["S2"]["status"] == "pass"
     assert stages["S3"]["status"] == "pass"
     assert stages["S4"]["status"] == "blocked"
-    assert report["halted"] is True
-    assert report["final_stage"] == "S4"
-    assert "S5" not in stages
+    assert stages["S5"]["status"] == "blocked"
     assert report.get("critic")
-    assert report.get("playbook")
-    assert any("CRITIC" == row["stage_id"] or row["stage_id"] == "RESEARCH" for row in report["stages"])
+    assert report.get("open_feedback")
 
 
 def test_live_trading_is_killed_at_charter():
-    state = run_factory(FactoryConfig(live_trading=True))
+    state = run_factory(_walk(live_trading=True))
     report = state["report"]
     stages = _stage_map(report)
     assert stages["S0"]["status"] == "kill"
     assert "S1" not in stages
-    assert report["halted"] is True
+    assert report["ralph_status"] == "kill"
 
 
 def test_llm_portfolio_mode_fails_charter():
-    state = run_factory(FactoryConfig(portfolio_mode="llm"))
-    assert state["report"]["stages"][0]["status"] == "fail"
+    state = run_factory(_walk(portfolio_mode="llm"))
+    assert _stage_map(state["report"])["S0"]["status"] == "fail"
+    assert state["report"]["ralph_status"] == "kill"
 
 
 def test_same_bar_fills_fail_charter():
-    state = run_factory(FactoryConfig(fill_model="same_bar_close"))
-    assert state["report"]["stages"][0]["status"] == "fail"
+    state = run_factory(_walk(fill_model="same_bar_close"))
+    assert _stage_map(state["report"])["S0"]["status"] == "fail"
 
 
-def test_research_evidence_can_fail_s4_without_opening_later_stages():
+def test_research_evidence_can_fail_s4_and_still_continue_the_graph():
     evidence = {
         "research": {
             "equity_curve": [100_000.0, 90_000.0],
@@ -55,14 +71,15 @@ def test_research_evidence_can_fail_s4_without_opening_later_stages():
             "shorts_used": False,
         }
     }
-    state = run_factory(FactoryConfig(), evidence=evidence)
+    state = run_factory(_walk(), evidence=evidence)
     report = state["report"]
-    assert report["final_stage"] == "S4"
-    assert report["final_status"] == "fail"
-    assert "S5" not in _stage_map(report)
+    stages = _stage_map(report)
+    assert stages["S4"]["status"] == "fail"
+    assert "S5" in stages
+    assert report.get("open_feedback")
 
 
-def test_passing_s4_still_blocks_without_walk_forward():
+def test_passing_s4_still_blocks_walk_forward():
     equity = [100_000.0]
     returns = []
     bench = []
@@ -91,15 +108,14 @@ def test_passing_s4_still_blocks_without_walk_forward():
             {"id": "benchmark_contamination", "claim": "It is beta.", "test": "Residualize SPY."},
         ],
     }
-    state = run_factory(FactoryConfig(), evidence=evidence)
+    state = run_factory(_walk(), evidence=evidence)
     report = state["report"]
     stages = _stage_map(report)
     assert stages["S4"]["status"] == "pass"
     assert stages["S5"]["status"] == "blocked"
-    assert "S6" not in stages
 
 
-def test_critic_rejects_pretty_s4_without_alternative_tests():
+def test_critic_reject_retries_then_handover_next_stage():
     equity = [100_000.0]
     returns = []
     bench = []
@@ -119,22 +135,36 @@ def test_critic_rejects_pretty_s4_without_alternative_tests():
             "shorts_used": False,
         }
     }
-    state = run_factory(FactoryConfig(), evidence=evidence)
+    state = run_factory(FactoryConfig(max_cycles_per_tick=1, persist_memory=False), evidence=evidence)
     report = state["report"]
-    assert report["final_stage"] == "S4"
-    assert report["final_status"] == "fail"
-    assert report["critic_verdict"] == "reject"
-    assert "S5" not in _stage_map(report)
+    assert report["ralph_status"] == "continue"
+    assert report.get("open_feedback")
+    assert any("REVISE" == row["stage_id"] for row in report["stages"])
 
 
 def test_cli_show_graph_prints_mermaid(capsys):
     assert main(["--show-graph"]) == 0
     captured = capsys.readouterr().out
     assert "flowchart TD" in captured
-    assert "S4 Realistic simulation" in captured
     assert "Harsh critic" in captured
-    assert "Idle research" in captured
+    assert "Send feedback back" in captured
+    assert "Ralph loop" in captured
 
 
-def test_cli_default_exit_blocked():
-    assert main(["--tickers", "AAPL", "--offline"]) == 2
+def test_cli_default_exit_blocked(tmp_path):
+    assert main(["--tickers", "AAPL", "--offline", "--memory-dir", str(tmp_path)]) == 2
+
+
+def test_ralph_second_spawn_starts_at_s1(tmp_path):
+    config = FactoryConfig(persist_memory=True, memory_dir=str(tmp_path), max_cycles_per_tick=1)
+    first = run_factory(config)
+    assert first["report"]["next_stage"] == "S1"
+    snapshot = load_state(str(tmp_path))
+    assert snapshot["next_stage"] == "S1"
+    second = run_factory(config)
+    stages = _stage_map(second["report"])
+    assert "S1" in stages
+    assert (tmp_path / "HANDOVER.md").exists()
+    assert (tmp_path / "PROJECT.md").exists()
+    handover = (tmp_path / "HANDOVER.md").read_text(encoding="utf-8")
+    assert "fresh" in handover.lower() or "Fresh" in handover

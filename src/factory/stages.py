@@ -431,10 +431,17 @@ def compile_report(state: FactoryState) -> FactoryState:
             last_pipeline = results[spec.stage_id]
     if "CRITIC" in results:
         ordered.append(results["CRITIC"])
+    if "REVISE" in results:
+        ordered.append(results["REVISE"])
     if "RESEARCH" in results:
         ordered.append(results["RESEARCH"])
+    if "HANDOVER" in results:
+        ordered.append(results["HANDOVER"])
     reviews = state.get("critic_reviews") or []
     playbook = state.get("playbook") or []
+    ralph_status = state.get("ralph_status") or ""
+    if ralph_status == "continue_now":
+        ralph_status = "continue"
     report = {
         "charter": FACTORY_CHARTER["title"],
         "halted": state.get("halted", False),
@@ -442,6 +449,10 @@ def compile_report(state: FactoryState) -> FactoryState:
         "final_stage": last_pipeline.get("stage_id"),
         "final_status": last_pipeline.get("status"),
         "critic_verdict": state.get("critic_verdict"),
+        "ralph_status": ralph_status,
+        "next_stage": state.get("pending_next") or "",
+        "spawn": state.get("spawn"),
+        "open_feedback": state.get("open_feedback") or [],
         "stages": ordered,
         "next_required_actions": last_pipeline.get("required_actions") or [],
         "critic": reviews,
